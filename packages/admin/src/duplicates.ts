@@ -1,6 +1,6 @@
 import { duplicateCandidates, type Database, type Db } from '@reb/db';
 import { chooseKept } from '@reb/dedup';
-import { mergeUnits, MergeRefused } from '@reb/pipeline';
+import { mergeUnits, MergeRefused, UNITS_LOCK } from '@reb/pipeline';
 import { and, eq, sql } from 'drizzle-orm';
 import { audit } from './audit.ts';
 import { NotFoundError } from './review.ts';
@@ -209,6 +209,10 @@ export async function mergeDuplicate(
   who: { userId: string | null; ipAddress?: string | null },
 ): Promise<{ keepId: number; dropId: number }> {
   return database.transaction(async (tx) => {
+    // The units lock first, then the pair's row: the same order as the
+    // nightly sweep (whose merges also touch this row), so the two never
+    // wait for each other in a circle.
+    await tx.execute(UNITS_LOCK);
     const row = await candidate(tx, candidateId);
     const pair = [row.unitLowId, row.unitHighId];
     if (!pair.includes(keepId)) throw new MergeRefused('Keep one of the two units of this pair');
