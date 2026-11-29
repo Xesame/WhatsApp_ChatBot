@@ -9,6 +9,7 @@ import {
   redoLookups,
   reprocess,
   type ExportFormat,
+  sweepDuplicates,
   type ReprocessFilter,
 } from '@reb/pipeline';
 import { startQueue } from '@reb/queue';
@@ -34,7 +35,10 @@ const usage = `Usage:
   english-names --queue-missing
       Search the web for the official English name of every city/area, developer and project
       whose English name is missing or has Arabic. The answers are suggestions on Places & names.
-      Safe to run twice.`;
+      Safe to run twice.
+  dedup --now [--dry-run]
+      Run the daily duplicate sweep now: merge units that are surely the same, list possible
+      duplicates in the console. --dry-run only reports what it would do. Safe to run twice.`;
 
 const [command, ...rest] = process.argv.slice(2);
 const { values, positionals } = parseArgs({
@@ -53,10 +57,14 @@ const { values, positionals } = parseArgs({
     'redo-memory': { type: 'boolean' },
     'queue-missing': { type: 'boolean' },
     format: { type: 'string' },
+    now: { type: 'boolean' },
+    'dry-run': { type: 'boolean' },
   },
   allowPositionals: true,
 });
-if (!['reprocess', 'export', 'import', 'lookup', 'english-names'].includes(command ?? '')) {
+if (
+  !['reprocess', 'export', 'import', 'lookup', 'english-names', 'dedup'].includes(command ?? '')
+) {
   console.log(usage);
   process.exit(command ? 1 : 0);
 }
@@ -114,6 +122,30 @@ try {
     console.log(
       `Queued ${count} name(s) to search. The worker searches them one by one; the answers appear on Places & names under "English name needed".`,
     );
+  } else if (command === 'dedup') {
+    if (!values.now) throw new Error('dedup needs --now (it also runs every night by itself)');
+    const dryRun = values['dry-run'] === true;
+    const result = await sweepDuplicates(database, {
+      dryRun,
+      tolerances: {
+        areaFraction: config.DEDUP_AREA_TOLERANCE_PERCENT / 100,
+        areaMinimumM2: config.DEDUP_AREA_TOLERANCE_M2,
+        priceFraction: config.DEDUP_PRICE_TOLERANCE_PERCENT / 100,
+      },
+    });
+    console.log(`Compared ${result.scanned} active or stale unit(s).`);
+    for (const merge of result.merges) {
+      console.log(`  unit ${merge.keepId} <- unit ${merge.dropId}: ${merge.reason}`);
+    }
+    if (dryRun) {
+      console.log(
+        `Dry run, nothing changed: would merge ${result.merged} unit(s) and list about ${result.possible} possible pair(s).`,
+      );
+    } else {
+      console.log(
+        `Merged ${result.merged} unit(s). ${result.possible} possible pair(s) found, ${result.added} new: see Possible duplicates in the console.`,
+      );
+    }
   } else if (command === 'import') {
     const file = positionals.at(0);
     if (!file) throw new Error('import needs a file: import <file.txt>');

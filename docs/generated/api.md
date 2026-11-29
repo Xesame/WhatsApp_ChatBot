@@ -81,6 +81,31 @@ Correct fields, approve, or reject a unit. Corrections are kept for the accuracy
 | body | `remember` | list of object | no |
 | body | `siblings` | object | no |
 
+### `GET /api/admin/duplicates`
+
+Pairs of units that may be the same offering, waiting for a decision, and what the daily sweep merged by itself in the last 7 days
+
+| In | Name | Type | Required |
+| --- | --- | --- | --- |
+| query | `limit` | integer (1–100) | no |
+
+### `POST /api/admin/duplicates/{id}/merge`
+
+Merge the pair into one unit, keeping the chosen one: sources, prices, plans and notes move over
+
+| In | Name | Type | Required |
+| --- | --- | --- | --- |
+| path | `id` | integer (1–…) | yes |
+| body | `keepId` | integer (1–…) | yes |
+
+### `POST /api/admin/duplicates/{id}/dismiss`
+
+Not duplicates: the pair is never listed again
+
+| In | Name | Type | Required |
+| --- | --- | --- | --- |
+| path | `id` | integer (1–…) | yes |
+
 ### `GET /api/admin/media/{id}`
 
 The original image, PDF or sheet a listing came from

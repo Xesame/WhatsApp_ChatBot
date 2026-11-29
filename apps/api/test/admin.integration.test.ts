@@ -2,9 +2,11 @@ import { createAuth, upsertOwner } from '@reb/auth';
 import {
   auditLog,
   cities,
+  duplicateCandidates,
   firms,
   mediaFiles,
   messages,
+  projects,
   units,
   unitSources,
   waGroups,
@@ -20,6 +22,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { failedJobs } from '@reb/admin';
+import { sweepDuplicates } from '@reb/pipeline';
 import { buildApp } from '../src/app.ts';
 
 const PUBLIC_URL = 'http://localhost:4173';
@@ -54,7 +57,11 @@ describe.skipIf(!testDatabaseUrl)('admin API (real Postgres, real Better Auth)',
       logger: createLogger('api', 'silent'),
       database: testDb.database,
       admin: {
-        auth: createAuth(testDb.database.db, { secret: 'y'.repeat(32), baseUrl: PUBLIC_URL }),
+        auth: createAuth(testDb.database.db, {
+          secret: 'y'.repeat(32),
+          baseUrl: PUBLIC_URL,
+          firmDashboard: true,
+        }),
         boss: {
           retry: (queue: string, id: string) => retried.push(`${queue}/${id}`),
           send: (queue: string, data: unknown) => {
@@ -65,6 +72,7 @@ describe.skipIf(!testDatabaseUrl)('admin API (real Postgres, real Better Auth)',
         mediaDir,
         publicUrl: PUBLIC_URL,
         usdEgpRateFallback: undefined,
+        firmDashboard: true,
       },
     });
     await app.ready();
@@ -90,6 +98,7 @@ describe.skipIf(!testDatabaseUrl)('admin API (real Postgres, real Better Auth)',
       '/api/admin/export.json',
       '/api/admin/english-names',
       '/api/admin/test-messages',
+      '/api/admin/duplicates',
     ]) {
       expect((await app.inject({ url })).statusCode, url).toBe(401);
     }
@@ -583,6 +592,116 @@ describe.skipIf(!testDatabaseUrl)('admin API (real Postgres, real Better Auth)',
     expect(logged.map((r) => r.action)).toEqual(
       expect.arrayContaining(['test_message.paste', 'test_message.read_again']),
     );
+  });
+
+  it('possible duplicates: list, merge keeping the chosen unit, dismiss; sure ones merged by the sweep', async () => {
+    const { db } = testDb.database;
+    const [group] = await db.select().from(waGroups);
+    const [mivida] = await db.select().from(projects).where(eq(projects.nameEn, 'Mivida'));
+    let n = 0;
+    // Townhouses so no unit from the other tests is compared with these.
+    const villa = async (day: number, values: Partial<typeof units.$inferInsert> = {}) => {
+      n += 1;
+      const sentAt = new Date(`2026-10-${10 + day}T10:00:00Z`);
+      const [message] = await db
+        .insert(messages)
+        .values({
+          groupId: group?.id ?? 0,
+          waMessageId: `DUP${n}`,
+          senderHash: 'h',
+          sentAt,
+          text: 'x',
+          status: 'processed',
+        })
+        .returning();
+      const [unit] = await db
+        .insert(units)
+        .values({
+          projectId: mivida?.id ?? null,
+          developerId: mivida?.developerId ?? null,
+          unitType: 'Townhouse',
+          minArea: 400,
+          maxArea: 400,
+          minPrice: 2_000_000_000,
+          maxPrice: 2_000_000_000,
+          confidence: 1,
+          needsReview: false,
+          firstSeenAt: sentAt,
+          lastSeenAt: sentAt,
+          ...values,
+        })
+        .returning();
+      await db
+        .insert(unitSources)
+        .values({ unitId: unit?.id ?? 0, messageId: message?.id ?? 0, role: 'listing' });
+      return unit?.id ?? 0;
+    };
+    // a and b: sure (merged by the sweep). c: no price, possible with a.
+    const a = await villa(1);
+    const b = await villa(2, { minArea: 405, maxArea: 405 });
+    const c = await villa(3, { minPrice: null, maxPrice: null });
+    // d and e: another possible pair, dismissed below.
+    const d = await villa(4, { unitType: 'Twin House' });
+    const e = await villa(5, { unitType: 'Twin House', minArea: 430, maxArea: 430 });
+    const sweep = () =>
+      sweepDuplicates(testDb.database, {
+        tolerances: { areaFraction: 0.05, areaMinimumM2: 3, priceFraction: 0.1 },
+      });
+    expect(await sweep()).toMatchObject({ merged: 1, added: 2 });
+
+    const list = await app.inject({ url: '/api/admin/duplicates', headers: as(cookie) });
+    expect(list.statusCode).toBe(200);
+    const body = list.json<{
+      total: number;
+      items: { id: number; suggestedKeepId: number; units: { id: number }[]; reason: string }[];
+      recent: { keepId: number; dropId: number }[];
+    }>();
+    expect(body.total).toBe(2);
+    expect(body.recent).toEqual([expect.objectContaining({ keepId: a, dropId: b })]);
+    const first = body.items.find((i) => i.units.some((u) => u.id === c));
+    const second = body.items.find((i) => i.units.some((u) => u.id === d));
+    expect(first?.units.map((u) => u.id)).toEqual([a, c]);
+    expect(first?.suggestedKeepId).toBe(a);
+    expect(first?.reason).toContain('one has no price');
+    expect(
+      (await app.inject({ url: '/api/admin/stats?days=7', headers: as(cookie) })).json(),
+    ).toMatchObject({ duplicatesPending: 2 });
+
+    const post = (url: string, payload?: unknown) =>
+      app.inject({ method: 'POST', url, headers: as(cookie), payload: payload as object });
+    // Keep must be one of the two.
+    expect((await post(`/api/admin/duplicates/${first?.id}/merge`, { keepId: e })).statusCode).toBe(
+      409,
+    );
+    // Hassan keeps the newer unit this time.
+    const merged = await post(`/api/admin/duplicates/${first?.id}/merge`, { keepId: c });
+    expect(merged.statusCode).toBe(200);
+    expect(merged.json()).toEqual({ keepId: c, dropId: a });
+    const [dropped] = await db.select().from(units).where(eq(units.id, a));
+    expect(dropped).toMatchObject({ status: 'merged', mergedIntoId: c });
+    // Pressing it twice changes nothing.
+    expect((await post(`/api/admin/duplicates/${first?.id}/merge`, { keepId: c })).statusCode).toBe(
+      200,
+    );
+
+    expect((await post(`/api/admin/duplicates/${second?.id}/dismiss`)).statusCode).toBe(200);
+    expect(await sweep()).toMatchObject({ added: 0 });
+    const rows = await db.select().from(duplicateCandidates);
+    expect(rows.map((r) => r.status).sort()).toEqual(['dismissed', 'merged']);
+    const after = (await app.inject({ url: '/api/admin/duplicates', headers: as(cookie) })).json<{
+      total: number;
+    }>();
+    expect(after.total).toBe(0);
+
+    const audits = await db.select().from(auditLog);
+    const manual = audits.find(
+      (r) => r.action === 'dedup.merge' && !(r.details as { automatic: boolean }).automatic,
+    );
+    expect(manual?.target).toBe(`unit:${c}`);
+    expect(manual?.ipAddress).toBeTruthy();
+    expect(manual?.userId).not.toBeNull();
+    expect(audits.map((r) => r.action)).toContain('dedup.dismiss');
+    expect((await post(`/api/admin/duplicates/999999/dismiss`)).statusCode).toBe(404);
   });
 
   it('signs out', async () => {

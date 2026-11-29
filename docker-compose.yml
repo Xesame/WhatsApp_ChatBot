@@ -121,6 +121,7 @@ services:
       API_PORT: 3000
       AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env (openssl rand -hex 32)}
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:4173}
+      FIRM_DASHBOARD: ${FIRM_DASHBOARD:-off}
       USD_EGP_RATE: ${USD_EGP_RATE:-}
       MEDIA_DIR: /app/data/media
     # Read-only: the review page shows the original flyers and PDFs.

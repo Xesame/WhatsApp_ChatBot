@@ -1,5 +1,6 @@
 export {
   areasOverlap,
+  codeKey,
   DEFAULT_TOLERANCES,
   findMatch,
   isSameUnit,
@@ -15,3 +16,18 @@ export {
   snapshotOf,
   type PriceSnapshot,
 } from './prices.ts';
+export {
+  chooseKept,
+  compareUnits,
+  findDuplicates,
+  LOOSE_FACTOR,
+  looseTolerances,
+  mayAutoMerge,
+  pairKey,
+  planMerges,
+  type PlanOptions,
+  type DuplicatePair,
+  type PlannedMerge,
+  type SweepUnit,
+  type Verdict,
+} from './sweep.ts';

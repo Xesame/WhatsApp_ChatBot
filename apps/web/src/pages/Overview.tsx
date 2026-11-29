@@ -135,7 +135,7 @@ export function Overview() {
         </Card>
         <Card title="Listings by status">
           <dl className="space-y-2 text-sm">
-            {['active', 'stale', 'sold', 'withdrawn'].map((status) => (
+            {['active', 'stale', 'sold', 'withdrawn', 'merged'].map((status) => (
               <div key={status} className="flex justify-between">
                 <dt className="capitalize text-muted">{status}</dt>
                 <dd className="figure">{(s.units[status] ?? 0).toLocaleString()}</dd>

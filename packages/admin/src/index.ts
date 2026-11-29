@@ -14,6 +14,16 @@ export {
   type EntityKind,
   type EntityView,
 } from './entities.ts';
+export {
+  dismissDuplicate,
+  mergeDuplicate,
+  pendingDuplicateCount,
+  pendingDuplicates,
+  recentAutoMerges,
+  type DuplicatePairView,
+  type DuplicateSide,
+  type RecentMerge,
+} from './duplicates.ts';
 export { reviewCases, type ReviewCase } from './eval-cases.ts';
 export {
   editableUnitSchema,

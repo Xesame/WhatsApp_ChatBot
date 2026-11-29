@@ -9,6 +9,8 @@ export interface AuthOptions {
   secret: string;
   /** The address people open in the browser (PUBLIC_URL). */
   baseUrl: string;
+  /** FIRM_DASHBOARD. When false, only owner-level accounts can sign in. Default true. */
+  firmDashboard?: boolean;
 }
 
 /**
@@ -46,7 +48,9 @@ export function createAuth(db: Db, options: AuthOptions) {
       session: {
         create: {
           before: async (session) => {
-            const problem = await accessProblem(db, session.userId);
+            const problem = await accessProblem(db, session.userId, new Date(), {
+              firmDashboard: options.firmDashboard,
+            });
             if (problem) throw new APIError('FORBIDDEN', { message: problem });
           },
         },

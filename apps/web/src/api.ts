@@ -171,6 +171,7 @@ export interface Stats {
   needsReviewRate: number | null;
   units: Record<string, number>;
   needsReview: number;
+  duplicatesPending: number;
   weeks: {
     week: string;
     newUnits: number;
@@ -341,4 +342,42 @@ export interface FirmSummary {
   searches30d: number;
   exports30d: number;
   createdAt: string;
+}
+
+/** One unit of a possible duplicate pair (Possible duplicates page). */
+export interface DuplicateSide {
+  id: number;
+  status: string;
+  project: string | null;
+  developer: string | null;
+  unitType: string | null;
+  unitCode: string | null;
+  floor: string | null;
+  building: string | null;
+  bedrooms: number | null;
+  minArea: number | null;
+  maxArea: number | null;
+  minPrice: number | null;
+  maxPrice: number | null;
+  priceCurrency: string;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  groups: string[];
+  approved: boolean;
+  needsReview: boolean;
+}
+
+export interface DuplicatePair {
+  id: number;
+  reason: string;
+  foundAt: string;
+  suggestedKeepId: number;
+  units: [DuplicateSide, DuplicateSide];
+}
+
+export interface Duplicates {
+  items: DuplicatePair[];
+  total: number;
+  /** What the daily sweep merged by itself in the last 7 days. */
+  recent: { keepId: number; dropId: number; reason: string; mergedAt: string }[];
 }

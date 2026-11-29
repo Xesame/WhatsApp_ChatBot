@@ -48,6 +48,8 @@ export interface AppRoutesOptions {
   mediaDir: string;
   publicUrl: string;
   usdEgpRateFallback: number | undefined;
+  /** FIRM_DASHBOARD. Off: only /me, the language and the listing search/detail/media/export routes (for the owner) are served; notes, saved searches, team and usage answer 404. */
+  firmDashboard: boolean;
 }
 
 declare module 'fastify' {
@@ -78,7 +80,7 @@ export const appRoutes: FastifyPluginCallback<AppRoutesOptions> = (parent, optio
     if (fromOtherSite(request, publicOrigin)) {
       return reply.code(403).send({ error: 'Request from another site refused' });
     }
-    const result = await sessionUser(options.auth, db, request);
+    const result = await sessionUser(options.auth, db, request, options.firmDashboard);
     if ('status' in result) return reply.code(result.status).send({ error: result.error });
     request.user = result.user;
   });
@@ -141,7 +143,8 @@ export const appRoutes: FastifyPluginCallback<AppRoutesOptions> = (parent, optio
     },
   );
 
-  // Listings
+  // Listings (the owner's listing browser too, so these stay with FIRM_DASHBOARD=off;
+  // sessionUser then lets only owner-level accounts in)
 
   api.get(
     '/options',
@@ -271,6 +274,13 @@ export const appRoutes: FastifyPluginCallback<AppRoutesOptions> = (parent, optio
         .send(file);
     },
   );
+
+  // Everything below belongs to firm accounts (notes, saved searches, team, usage). Kept
+  // in the code, but with FIRM_DASHBOARD=off it is not registered, so it answers 404.
+  if (!options.firmDashboard) {
+    done();
+    return;
+  }
 
   // Notes (private to the firm)
 

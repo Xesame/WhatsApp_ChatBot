@@ -1,5 +1,5 @@
 import { firmNotes, units, users, type Db } from '@reb/db';
-import { and, asc, eq, ne } from 'drizzle-orm';
+import { and, asc, eq, notInArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { firmOf, ForbiddenError, NotFoundError, type Actor } from './actor.ts';
 
@@ -42,7 +42,7 @@ export async function addNote(
   const [unit] = await db
     .select({ id: units.id })
     .from(units)
-    .where(and(eq(units.id, unitId), ne(units.status, 'withdrawn')));
+    .where(and(eq(units.id, unitId), notInArray(units.status, ['withdrawn', 'merged'])));
   if (!unit) throw new NotFoundError('Listing not found');
   const [row] = await db
     .insert(firmNotes)

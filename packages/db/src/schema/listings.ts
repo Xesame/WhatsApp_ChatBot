@@ -22,6 +22,7 @@ import {
   smallint,
   text,
   timestamp,
+  uniqueIndex,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import { mediaFiles, messages } from './capture.ts';
@@ -153,6 +154,12 @@ export const units = pgTable(
         onDelete: 'set null',
       },
     ),
+    // Set when this unit was merged into another (status `merged`): the unit
+    // that now holds its sources, prices, plans and notes.
+    mergedIntoId: bigint('merged_into_id', { mode: 'number' }).references(
+      (): AnyPgColumn => units.id,
+      { onDelete: 'set null' },
+    ),
     firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).notNull(),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -179,6 +186,10 @@ export const units = pgTable(
     oneOf('units_price_currency_check', t.priceCurrency, CURRENCIES),
     oneOf('units_installment_frequency_check', t.installmentFrequency, INSTALLMENT_FREQUENCIES),
     check('units_down_payment_range', sql`${t.downPayment} between 0 and 100`),
+    check(
+      'units_merged_into',
+      sql`${t.mergedIntoId} is null or (${t.status} = 'merged' and ${t.mergedIntoId} <> ${t.id})`,
+    ),
     check(
       'units_price_order',
       sql`${t.maxPrice} is null or ${t.minPrice} is null or ${t.minPrice} <= ${t.maxPrice}`,
@@ -305,5 +316,38 @@ export const unitPaymentPlans = pgTable(
     check('unit_payment_plans_down_payment_range', sql`${t.downPaymentPercent} between 0 and 100`),
     check('unit_payment_plans_years_positive', sql`${t.installmentYears} > 0`),
     check('unit_payment_plans_count_positive', sql`${t.installmentsCount} > 0`),
+  ],
+);
+
+export const DUPLICATE_STATUSES = ['pending', 'merged', 'dismissed'] as const;
+
+/**
+ * Pairs of units the daily duplicate sweep thinks may be the same offering,
+ * but not surely (sure ones are merged straight away). Hassan merges or
+ * dismisses each one in the console. One row per pair, the lower unit id
+ * first, so a pair is never listed twice, and a dismissed pair is never
+ * added again.
+ */
+export const duplicateCandidates = pgTable(
+  'duplicate_candidates',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    unitLowId: bigint('unit_low_id', { mode: 'number' })
+      .notNull()
+      .references(() => units.id, { onDelete: 'cascade' }),
+    unitHighId: bigint('unit_high_id', { mode: 'number' })
+      .notNull()
+      .references(() => units.id, { onDelete: 'cascade' }),
+    status: text('status', { enum: DUPLICATE_STATUSES }).notNull().default('pending'),
+    reason: text('reason').notNull(),
+    foundAt: timestamp('found_at', { withTimezone: true }).notNull().defaultNow(),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('duplicate_candidates_pair_idx').on(t.unitLowId, t.unitHighId),
+    index('duplicate_candidates_status_idx').on(t.status),
+    index('duplicate_candidates_high_idx').on(t.unitHighId),
+    check('duplicate_candidates_order', sql`${t.unitLowId} < ${t.unitHighId}`),
+    oneOf('duplicate_candidates_status_check', t.status, DUPLICATE_STATUSES),
   ],
 );

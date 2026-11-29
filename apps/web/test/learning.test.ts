@@ -158,6 +158,9 @@ describe('Review feedback', () => {
       'Withdrawn (not a listing)',
     );
     expect(unitStateLabel({ needsReview: true, status: 'active' })).toBeNull();
+    expect(unitStateLabel({ needsReview: false, status: 'merged', mergedIntoId: 12 })).toBe(
+      'Merged into unit 12',
+    );
   });
 });
 

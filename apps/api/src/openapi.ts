@@ -15,11 +15,14 @@ export async function openApiDocument(): Promise<Record<string, unknown>> {
       auth: createAuth(database.db, {
         secret: randomBytes(32).toString('hex'),
         baseUrl: 'http://localhost:4173',
+        firmDashboard: true,
       }),
       boss: {} as PgBoss,
       mediaDir: '/nonexistent',
       publicUrl: 'http://localhost:4173',
       usdEgpRateFallback: undefined,
+      // The API reference lists every route, including the firm ones FIRM_DASHBOARD=off hides.
+      firmDashboard: true,
     },
   });
   await app.ready();

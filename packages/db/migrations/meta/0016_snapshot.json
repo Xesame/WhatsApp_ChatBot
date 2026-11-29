@@ -1,5 +1,5 @@
 {
-  "id": "24dde876-5825-425e-98dc-903ddeeb39af",
+  "id": "fea4698d-a8ac-442a-9da3-6b4784d43ccb",
   "prevId": "de0352b4-6f81-4b95-9e9b-0307e71a7014",
   "version": "7",
   "dialect": "postgresql",
@@ -130,143 +130,6 @@
       },
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.english_names": {
-      "name": "english_names",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "integer",
-          "primaryKey": true,
-          "notNull": true,
-          "identity": {
-            "type": "always",
-            "name": "english_names_id_seq",
-            "schema": "public",
-            "increment": "1",
-            "startWith": "1",
-            "minValue": "1",
-            "maxValue": "2147483647",
-            "cache": "1",
-            "cycle": false
-          }
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name_normalized": {
-          "name": "name_normalized",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "found": {
-          "name": "found",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "english_name": {
-          "name": "english_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "model": {
-          "name": "model",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "prompt_version": {
-          "name": "prompt_version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "provider": {
-          "name": "provider",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sources": {
-          "name": "sources",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "unusable": {
-          "name": "unusable",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "english_names_kind_name_key": {
-          "name": "english_names_kind_name_key",
-          "columns": [
-            {
-              "expression": "kind",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "name_normalized",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "english_names_kind_check": {
-          "name": "english_names_kind_check",
-          "value": "\"english_names\".\"kind\" in ('city', 'developer', 'project')"
-        },
-        "english_names_provider_check": {
-          "name": "english_names_provider_check",
-          "value": "\"english_names\".\"provider\" in ('gemini', 'groq')"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.entity_aliases": {
@@ -2225,6 +2088,162 @@
       },
       "isRLSEnabled": false
     },
+    "public.duplicate_candidates": {
+      "name": "duplicate_candidates",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "bigint",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "duplicate_candidates_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "9223372036854775807",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "unit_low_id": {
+          "name": "unit_low_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "unit_high_id": {
+          "name": "unit_high_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "found_at": {
+          "name": "found_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "decided_at": {
+          "name": "decided_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "duplicate_candidates_pair_idx": {
+          "name": "duplicate_candidates_pair_idx",
+          "columns": [
+            {
+              "expression": "unit_low_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "unit_high_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "duplicate_candidates_status_idx": {
+          "name": "duplicate_candidates_status_idx",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "duplicate_candidates_high_idx": {
+          "name": "duplicate_candidates_high_idx",
+          "columns": [
+            {
+              "expression": "unit_high_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "duplicate_candidates_unit_low_id_units_id_fk": {
+          "name": "duplicate_candidates_unit_low_id_units_id_fk",
+          "tableFrom": "duplicate_candidates",
+          "tableTo": "units",
+          "columnsFrom": [
+            "unit_low_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "duplicate_candidates_unit_high_id_units_id_fk": {
+          "name": "duplicate_candidates_unit_high_id_units_id_fk",
+          "tableFrom": "duplicate_candidates",
+          "tableTo": "units",
+          "columnsFrom": [
+            "unit_high_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "duplicate_candidates_order": {
+          "name": "duplicate_candidates_order",
+          "value": "\"duplicate_candidates\".\"unit_low_id\" < \"duplicate_candidates\".\"unit_high_id\""
+        },
+        "duplicate_candidates_status_check": {
+          "name": "duplicate_candidates_status_check",
+          "value": "\"duplicate_candidates\".\"status\" in ('pending', 'merged', 'dismissed')"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.extraction_runs": {
       "name": "extraction_runs",
       "schema": "",
@@ -3204,6 +3223,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "merged_into_id": {
+          "name": "merged_into_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
         "first_seen_at": {
           "name": "first_seen_at",
           "type": "timestamp with time zone",
@@ -3377,6 +3402,19 @@
           ],
           "onDelete": "set null",
           "onUpdate": "no action"
+        },
+        "units_merged_into_id_units_id_fk": {
+          "name": "units_merged_into_id_units_id_fk",
+          "tableFrom": "units",
+          "tableTo": "units",
+          "columnsFrom": [
+            "merged_into_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -3409,7 +3447,7 @@
         },
         "units_status_check": {
           "name": "units_status_check",
-          "value": "\"units\".\"status\" in ('active', 'stale', 'sold', 'withdrawn')"
+          "value": "\"units\".\"status\" in ('active', 'stale', 'sold', 'withdrawn', 'merged')"
         },
         "units_price_currency_check": {
           "name": "units_price_currency_check",
@@ -3422,6 +3460,10 @@
         "units_down_payment_range": {
           "name": "units_down_payment_range",
           "value": "\"units\".\"down_payment\" between 0 and 100"
+        },
+        "units_merged_into": {
+          "name": "units_merged_into",
+          "value": "\"units\".\"merged_into_id\" is null or (\"units\".\"status\" = 'merged' and \"units\".\"merged_into_id\" <> \"units\".\"id\")"
         },
         "units_price_order": {
           "name": "units_price_order",

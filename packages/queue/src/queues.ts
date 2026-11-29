@@ -43,6 +43,8 @@ export const jobPayloads = {
   }),
   /** Daily: mark units not seen for STALE_AFTER_DAYS as stale. */
   lifecycle: z.object({}),
+  /** Daily: merge sure duplicate units, list possible ones for the owner. */
+  'dedup-sweep': z.object({}),
 } as const;
 
 export type QueueName = keyof typeof jobPayloads;
@@ -88,6 +90,13 @@ export const queueSettings: Record<
     retentionSeconds: 30 * 24 * 3600,
   },
   lifecycle: {
+    retryLimit: 3,
+    retryDelay: 300,
+    retryBackoff: true,
+    retentionSeconds: 7 * 24 * 3600,
+  },
+  // Safe to retry: each merge is its own transaction and merged pairs are skipped.
+  'dedup-sweep': {
     retryLimit: 3,
     retryDelay: 300,
     retryBackoff: true,

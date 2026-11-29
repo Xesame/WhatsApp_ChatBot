@@ -7,7 +7,7 @@ import {
   writePrimaryUnitsWorkbook,
 } from '@reb/schema/export';
 import { currentPlansFor } from './plans.ts';
-import { and, asc, eq, gte, inArray, lt, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, lt, ne, sql, type SQL } from 'drizzle-orm';
 
 /** Each unit's current plans, keyed by its index in the list (for the plans sheet). */
 async function plansByIndex(
@@ -98,7 +98,9 @@ export async function exportUnits(
   },
 ): Promise<{ file: Buffer; count: number }> {
   const { db } = database;
-  const conditions: SQL[] = [];
+  // Merged units live on only as a pointer to the unit they were folded
+  // into; that unit carries everything, so they are never exported.
+  const conditions: SQL[] = [ne(units.status, 'merged')];
   if (options.unitIds) {
     if (options.unitIds.length === 0) conditions.push(sql`false`);
     else conditions.push(inArray(units.id, options.unitIds));
