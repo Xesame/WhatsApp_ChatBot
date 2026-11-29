@@ -3,12 +3,16 @@ import {
   audit,
   connectionStatus,
   createEntity,
+  dismissDuplicate,
   failedJobs,
   getSetting,
   listEntities,
+  mergeDuplicate,
   mergeEntities,
   pasteTestMessage,
+  pendingDuplicates,
   readTestMessageAgain,
+  recentAutoMerges,
   removeAlias,
   renameEntity,
   retryJob,
@@ -275,6 +279,62 @@ export const adminRoutes: FastifyPluginCallback<AdminOptions & { database: Datab
       return request.body.remember?.length
         ? { ...unit, siblings, recheck: await recheck() }
         : { ...unit, siblings };
+    },
+  );
+
+  // Possible duplicates (the daily sweep merges sure ones by itself)
+
+  api.get(
+    '/duplicates',
+    {
+      schema: {
+        tags: ['Review'],
+        summary:
+          'Pairs of units that may be the same offering, waiting for a decision, and what the daily sweep merged by itself in the last 7 days',
+        querystring: z.object({ limit: z.coerce.number().int().min(1).max(100).default(30) }),
+      },
+    },
+    async (request) => ({
+      ...(await pendingDuplicates(db, request.query)),
+      recent: await recentAutoMerges(db, 7),
+    }),
+  );
+
+  api.post(
+    '/duplicates/:id/merge',
+    {
+      schema: {
+        tags: ['Review'],
+        summary:
+          'Merge the pair into one unit, keeping the chosen one: sources, prices, plans and notes move over',
+        params: z.object({ id }),
+        body: z.object({ keepId: id }).strict(),
+      },
+    },
+    // mergeUnits writes the audit row (dedup.merge) with both ids and the reason.
+    async (request) =>
+      mergeDuplicate(database, request.params.id, request.body.keepId, {
+        userId: request.owner?.id ?? null,
+        ipAddress: request.ip,
+      }),
+  );
+
+  api.post(
+    '/duplicates/:id/dismiss',
+    {
+      schema: {
+        tags: ['Review'],
+        summary: 'Not duplicates: the pair is never listed again',
+        params: z.object({ id }),
+      },
+    },
+    // dismissDuplicate writes the audit row (dedup.dismiss).
+    async (request) => {
+      await dismissDuplicate(database, request.params.id, {
+        userId: request.owner?.id ?? null,
+        ipAddress: request.ip,
+      });
+      return { ok: true };
     },
   );
 

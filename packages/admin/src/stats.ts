@@ -1,6 +1,7 @@
 import { extractionRuns, messages, units, type Database } from '@reb/db';
 import type { PgBoss } from '@reb/queue';
 import { gte, sql } from 'drizzle-orm';
+import { pendingDuplicateCount } from './duplicates.ts';
 
 export interface Stats {
   days: {
@@ -20,6 +21,8 @@ export interface Stats {
   needsReviewRate: number | null;
   units: Record<string, number>;
   needsReview: number;
+  /** Possible duplicate pairs waiting for the owner (Possible duplicates page). */
+  duplicatesPending: number;
   /** "Is the bot learning?": the last 12 weeks (Cairo time, Monday start), oldest first. */
   weeks: LearningWeek[];
 }
@@ -176,6 +179,7 @@ export async function stats(database: Database, days = 14): Promise<Stats> {
     needsReviewRate: active > 0 ? (review?.count ?? 0) / active : null,
     units: Object.fromEntries(byStatus.map((s) => [s.status, s.count])),
     needsReview: review?.count ?? 0,
+    duplicatesPending: await pendingDuplicateCount(db),
     weeks: await learningWeeks(database),
   };
 }
