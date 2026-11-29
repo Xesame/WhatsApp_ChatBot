@@ -164,7 +164,7 @@ describe('every export format is English only', () => {
     expect(rows.units[0]?.[5]).toBe('Building 12 - Apartment 3');
     expect(rows.buildings[0]).toBe('Tower 2');
     expect(rows.plans[0]?.[4]).toBe('10%');
-    expect(rows.plans[0]?.[12]).toBe('no interest');
+    expect(rows.plans[0]?.[12]).toBe('no interest. Arabic words removed from Label, Notes');
   });
 
   it('Excel: no Arabic in any cell of any sheet', async () => {
@@ -234,7 +234,7 @@ describe('every export format is English only', () => {
         installmentYears: 8,
         planPrice: null,
         cash: false,
-        notes: 'no interest',
+        notes: 'no interest. Arabic words removed from Label, Notes',
         currency: 'EGP',
       },
       expect.objectContaining({ plan: null, cash: true }),
@@ -243,11 +243,75 @@ describe('every export format is English only', () => {
       developer: 'Emaar Misr',
       project: 'Mivida',
       unitCode: 'V-07',
-      notes: 'Ready to move. English name missing for City',
+      notes: 'Ready to move. English name missing for City. Arabic words removed from Notes',
       paymentPlans: [],
     });
     // The same values as the Excel row, field by field.
     const excelRow = buildExportRows(units, ctx, plans).units[1] ?? [];
     expect(Object.values(body.listings[1] ?? {}).slice(1, 27)).toEqual(excelRow);
+  });
+});
+
+describe('CSV formula safety', () => {
+  const ctx: ExportContext = {
+    developerName: () => '=HYPERLINK("http://evil.example","x")',
+    projectName: () => '+x',
+    cityName: () => '@x',
+    usdToEgp: 50,
+  };
+  const csvLines = (units: Unit[]) =>
+    writePrimaryUnitsCsv(units, ctx).toString('utf8').slice(1).split('\r\n');
+
+  it('prefixes text cells that a spreadsheet would run as a formula, never number cells', () => {
+    const text = writePrimaryUnitsCsv(
+      [sampleUnit({ unitCode: '-x', floor: '-1', building: '1-5', notes: '=1+1' })],
+      ctx,
+    ).toString('utf8');
+    expect(text).toContain(`"'=HYPERLINK(""http://evil.example"",""x"")"`);
+    expect(text).toContain(",'+x,");
+    expect(text).toContain(",'@x,");
+    expect(text).toContain(",'-x,");
+    // A minus before a digit stays: it is a number, not a formula.
+    expect(text).toContain(',-1,');
+    expect(csvLines([sampleUnit()])[1]).toBeDefined();
+  });
+
+  it('does not touch number cells, even negative ones', () => {
+    const rows = buildExportRows([sampleUnit({ minArea: 100 })], ctx);
+    expect(rows.units[0]?.some((v) => typeof v === 'number')).toBe(true);
+    const text = writePrimaryUnitsCsv([sampleUnit({ minArea: 100 })], ctx).toString('utf8');
+    expect(text).not.toMatch(/,'\d/);
+  });
+});
+
+describe('more English-only rules', () => {
+  it('knows the Arabic Extended-B block', () => {
+    expect(hasArabic('ࡰ')).toBe(true);
+    expect(hasArabic('࢟')).toBe(true);
+  });
+
+  it('reads presentation forms like the plain letters, and notes ones it cannot read', () => {
+    // "برج" written in presentation forms (FB50-FEFC)
+    expect(toEnglishCell('ﺑﺮﺞ 5', 'code')).toEqual({
+      value: 'Tower 5',
+      dropped: false,
+    });
+    const cell = toEnglishCell('A ﷽ B', 'code');
+    expect(hasArabic(cell.value ?? '')).toBe(false);
+  });
+
+  it('treats a blank name like a missing English name', () => {
+    expect(toEnglishCell('  ', 'name')).toEqual({ value: null, dropped: true });
+  });
+
+  it('notes dropped Arabic in Notes, Building and the plan label', () => {
+    const ctx: ExportContext = {
+      developerName: () => 'Emaar Misr',
+      projectName: () => 'Mivida',
+      cityName: () => 'New Cairo',
+      usdToEgp: 50,
+    };
+    const row = toTemplateRow(sampleUnit({ notes: 'Lake view الدلتا', building: 'الدلتا' }), ctx);
+    expect(row[25]).toBe('Lake view. Arabic words removed from Notes, Building');
   });
 });

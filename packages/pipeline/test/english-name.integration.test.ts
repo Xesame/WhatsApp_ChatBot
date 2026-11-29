@@ -10,12 +10,33 @@ import {
   DEFAULT_LOOKUP_MODELS,
   englishNameFor,
   englishNameNeeded,
+  englishNameSearchAvailable,
   queueEnglishNameLater,
   queueEnglishNames,
   queueMissingEnglishNames,
   runEnglishName,
   type PipelineDeps,
 } from '../src/index.ts';
+
+describe('englishNameSearchAvailable', () => {
+  it('is true only when a search model has its API key', () => {
+    expect(englishNameSearchAvailable({ GEMINI_API_KEY: 'k' })).toBe(true);
+    expect(
+      englishNameSearchAvailable({
+        LLM_LOOKUP_MODELS: 'groq:openai/gpt-oss-120b',
+        GROQ_API_KEY: 'k',
+      }),
+    ).toBe(true);
+    expect(englishNameSearchAvailable({})).toBe(false);
+    // OpenRouter cannot search, so its key does not count.
+    expect(
+      englishNameSearchAvailable({
+        LLM_LOOKUP_MODELS: 'openrouter:openrouter/free',
+        OPENROUTER_API_KEY: 'k',
+      }),
+    ).toBe(false);
+  });
+});
 
 describe('englishNameNeeded', () => {
   it('needs nothing when the English name is English, else the Arabic name', () => {

@@ -1183,6 +1183,27 @@ describe.skipIf(!testDatabaseUrl)('admin (real Postgres)', () => {
       expect((await listEnglishNeeded(db)).filter((n) => n.id === id)).toEqual([]);
     });
 
+    it('says which entity already has the name instead of failing with a database error', async () => {
+      const { db } = testDb.database;
+      const first = await createEntity(db, 'city', { nameEn: 'Taken Place', nameAr: 'مكان اول' });
+      const message = `‘Taken Place’ already exists as city #${String(first)}: merge them in Places & names`;
+      await expect(
+        createEntity(db, 'city', { nameEn: 'Taken Place', nameAr: 'مكان ثان' }),
+      ).rejects.toMatchObject({ name: 'ConflictError', message });
+      const [old] = await db
+        .insert(cities)
+        .values({ nameEn: 'منطقة اخرى', nameAr: 'منطقة اخرى' })
+        .returning({ id: cities.id });
+      await expect(useEnglishName(db, 'city', old?.id ?? 0, 'Taken Place')).rejects.toMatchObject({
+        name: 'ConflictError',
+        message,
+      });
+      const other = await createEntity(db, 'city', { nameEn: 'Other Place', nameAr: 'مكان ثالث' });
+      await expect(
+        renameEntity(db, 'city', other, { nameEn: 'Taken Place' }),
+      ).rejects.toMatchObject({ name: 'ConflictError', message });
+    });
+
     it('merging a duplicate moves its units, projects and spellings, then deletes it', async () => {
       const { db } = testDb.database;
       const dup = await createEntity(db, 'city', { nameEn: 'New Cairo City', nameAr: 'نيو كايرو' });

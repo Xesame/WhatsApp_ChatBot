@@ -51,6 +51,7 @@ export {
 export {
   englishNameFor,
   englishNameNeeded,
+  englishNameSearchAvailable,
   entitiesWithoutEnglish,
   queueEnglishNameLater,
   queueEnglishNames,

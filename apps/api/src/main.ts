@@ -1,6 +1,7 @@
 import { loadConfigOrExit } from '@reb/config';
 import { createAuth } from '@reb/auth';
 import { createDatabase } from '@reb/db';
+import { englishNameSearchAvailable } from '@reb/pipeline';
 import { startQueue } from '@reb/queue';
 import { createLogger } from '@reb/runtime';
 import { buildApp } from './app.ts';
@@ -34,6 +35,7 @@ const app = buildApp({
     mediaDir: config.MEDIA_DIR,
     publicUrl: config.PUBLIC_URL,
     usdEgpRateFallback: config.USD_EGP_RATE,
+    searchAvailable: englishNameSearchAvailable(config),
   },
 });
 

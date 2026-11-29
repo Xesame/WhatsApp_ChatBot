@@ -130,6 +130,43 @@ export class EnglishNameError extends Error {
   override name = 'EnglishNameError';
 }
 
+/**
+ * The English name is already another entity's (a name is unique per
+ * kind). Named `ConflictError` so the API answers 409 with this message.
+ */
+export class EntityConflictError extends Error {
+  override name = 'ConflictError';
+}
+
+/**
+ * Runs a write that sets an English name; when the database says the name
+ * is taken, says which entity has it, so the owner can merge the two.
+ */
+async function withNameConflict<T>(
+  db: Db,
+  kind: EntityKind,
+  nameEn: string,
+  write: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await write();
+  } catch (error) {
+    const e = error as { code?: string; cause?: { code?: string } };
+    if (e.code !== '23505' && e.cause?.code !== '23505') throw error;
+    const table = TABLES[kind];
+    const [other] = await db
+      .select({ id: table.id })
+      .from(table)
+      .where(sql`lower(${table.nameEn}) = lower(${nameEn.trim()})`)
+      .limit(1);
+    throw new EntityConflictError(
+      other
+        ? `‘${nameEn.trim()}’ already exists as ${kind} #${other.id}: merge them in Places & names`
+        : `‘${nameEn.trim()}’ is already used by another ${kind}: merge them in Places & names`,
+    );
+  }
+}
+
 function assertEnglish(nameEn: string): void {
   if (!nameEn.trim()) throw new EnglishNameError('The English name is empty');
   if (hasArabic(nameEn))
@@ -148,21 +185,35 @@ export async function createEntity(
   if (kind === 'project') {
     if (!input.developerId || !input.cityId)
       throw new Error('A project needs a developer and a city');
-    [{ id }] = (await db
-      .insert(projects)
-      .values({
-        nameEn: input.nameEn.trim(),
-        nameAr: input.nameAr.trim(),
-        developerId: input.developerId,
-        cityId: input.cityId,
-      })
-      .returning({ id: projects.id })) as [{ id: number }];
+    const developerId = input.developerId;
+    const cityId = input.cityId;
+    [{ id }] = await withNameConflict(
+      db,
+      kind,
+      input.nameEn,
+      async () =>
+        (await db
+          .insert(projects)
+          .values({
+            nameEn: input.nameEn.trim(),
+            nameAr: input.nameAr.trim(),
+            developerId,
+            cityId,
+          })
+          .returning({ id: projects.id })) as [{ id: number }],
+    );
   } else {
     const table = TABLES[kind];
-    [{ id }] = (await db
-      .insert(table)
-      .values({ nameEn: input.nameEn.trim(), nameAr: input.nameAr.trim() })
-      .returning({ id: table.id })) as [{ id: number }];
+    [{ id }] = await withNameConflict(
+      db,
+      kind,
+      input.nameEn,
+      async () =>
+        (await db
+          .insert(table)
+          .values({ nameEn: input.nameEn.trim(), nameAr: input.nameAr.trim() })
+          .returning({ id: table.id })) as [{ id: number }],
+    );
   }
   await addAlias(db, kind, id, input.nameEn);
   await addAlias(db, kind, id, input.nameAr);
@@ -176,16 +227,19 @@ export async function renameEntity(
   input: { nameEn?: string; nameAr?: string },
 ): Promise<void> {
   const table = TABLES[kind];
-  if (input.nameEn?.trim()) assertEnglish(input.nameEn);
+  if (input.nameEn?.trim()) {
+    // An unchanged name is let through, so the Arabic name of an entity
+    // still waiting for its English name can be edited.
+    const [current] = await db.select({ nameEn: table.nameEn }).from(table).where(eq(table.id, id));
+    if (current?.nameEn !== input.nameEn.trim()) assertEnglish(input.nameEn);
+  }
   const set: Record<string, string> = {};
   if (input.nameEn?.trim()) set.nameEn = input.nameEn.trim();
   if (input.nameAr?.trim()) set.nameAr = input.nameAr.trim();
   if (Object.keys(set).length === 0) return;
-  const updated = await db
-    .update(table)
-    .set(set)
-    .where(eq(table.id, id))
-    .returning({ id: table.id });
+  const updated = await withNameConflict(db, kind, set.nameEn ?? '', () =>
+    db.update(table).set(set).where(eq(table.id, id)).returning({ id: table.id }),
+  );
   if (updated.length === 0) throw new NotFoundError(`${kind} ${id} not found`);
   // the new names become spellings too, so messages using them still match
   for (const name of Object.values(set)) await addAlias(db, kind, id, name);
@@ -306,7 +360,9 @@ export async function useEnglishName(
   const set: Record<string, string> = { nameEn: englishName.trim() };
   // The Arabic field takes the Arabic name when it has none of its own.
   if (arabic && !hasArabic(row.nameAr)) set.nameAr = arabic;
-  await db.update(table).set(set).where(eq(table.id, id));
+  await withNameConflict(db, kind, englishName, () =>
+    db.update(table).set(set).where(eq(table.id, id)),
+  );
   await addAlias(db, kind, id, englishName);
   if (arabic) await addAlias(db, kind, id, arabic);
 }

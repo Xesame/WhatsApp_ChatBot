@@ -224,7 +224,7 @@ describe('CSV export', () => {
     expect(csv.startsWith('\uFEFF')).toBe(true);
     const [header, row] = csv.slice(1).split('\r\n');
     expect(header?.split(',')).toEqual(TEMPLATE_HEADERS);
-    expect(row).toContain('"view on the lake, ""club"" access"');
+    expect(row).toContain('"view on the lake, ""club"" access.');
   });
 });
 

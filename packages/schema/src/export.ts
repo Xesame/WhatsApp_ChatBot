@@ -68,6 +68,11 @@ export function buildExportRows(
   const planRows: CellValue[][] = [];
   units.forEach((unit, index) => {
     for (const plan of plans?.get(index) ?? []) {
+      const label = toEnglishCell(plan.label, 'text');
+      const planNotes = toEnglishCell(plan.notes, 'text');
+      const removed = [label.dropped ? 'Label' : null, planNotes.dropped ? 'Notes' : null].filter(
+        (part): part is string => part !== null,
+      );
       planRows.push([
         index + 2,
         toEnglishCell(unit.unitCode, 'code').value,
@@ -75,7 +80,7 @@ export function buildExportRows(
           ? null
           : toEnglishCell(ctx.projectName(unit.projectId), 'name').value,
         unit.unitType,
-        toEnglishCell(plan.label, 'text').value,
+        label.value,
         plan.downPaymentPercent,
         whole(plan.downPaymentAmount),
         whole(plan.installmentAmount),
@@ -83,7 +88,11 @@ export function buildExportRows(
         plan.installmentYears,
         whole(plan.planPrice),
         plan.cash ? 'Yes' : null,
-        toEnglishCell(plan.notes, 'text').value,
+        removed.length
+          ? [planNotes.value, `Arabic words removed from ${removed.join(', ')}`]
+              .filter(Boolean)
+              .join('. ')
+          : planNotes.value,
         plan.currency,
       ]);
     }
@@ -140,7 +149,11 @@ export function writePrimaryUnitsCsv(
   const rows = buildExportRows(units, ctx, plans);
   const cell = (value: CellValue) => {
     if (value === null) return '';
-    const text = String(value);
+    let text = String(value);
+    // Spreadsheet programs run a text cell that starts with = + @ (or a tab,
+    // return, or a minus that is not a number) as a formula. A leading ' keeps
+    // it plain text. Number cells are never touched, so -1 stays -1.
+    if (typeof value === 'string' && /^([=+@\t\r]|-(?!\d))/.test(text)) text = `'${text}`;
     return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
   const table =

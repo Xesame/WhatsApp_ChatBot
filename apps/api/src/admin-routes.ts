@@ -65,6 +65,8 @@ export interface AdminOptions {
   publicUrl: string;
   /** USD_EGP_RATE, used for exports until the owner sets a rate in Settings. */
   usdEgpRateFallback: number | undefined;
+  /** Whether a web search model with its API key is set (English name searches can run). Default: yes. */
+  searchAvailable?: boolean;
 }
 
 export interface Owner {
@@ -649,6 +651,7 @@ export const adminRoutes: FastifyPluginCallback<AdminOptions & { database: Datab
     },
     async (request) => ({
       suggestion: await englishNameFor(db, request.query.kind, request.query.name),
+      searchAvailable: options.searchAvailable ?? true,
     }),
   );
 
@@ -661,9 +664,14 @@ export const adminRoutes: FastifyPluginCallback<AdminOptions & { database: Datab
         body: z.object({ kind, name }).strict(),
       },
     },
-    async (request) => ({
-      queued: await queueEnglishNames(db, options.boss, [request.body]),
-    }),
+    async (request) => {
+      // With no search model set nothing could answer: queue nothing and say so.
+      const searchAvailable = options.searchAvailable ?? true;
+      return {
+        queued: searchAvailable ? await queueEnglishNames(db, options.boss, [request.body]) : 0,
+        searchAvailable,
+      };
+    },
   );
 
   api.post(

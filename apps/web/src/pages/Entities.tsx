@@ -3,7 +3,7 @@ import { useEffect, useState, type KeyboardEvent, type SyntheticEvent } from 're
 import { Link } from 'react-router';
 import { hasArabic } from '@reb/schema';
 import { api, type EnglishNeeded, type Entity, type EntityKind } from '../api.ts';
-import { SuggestionNote, useEnglishSuggestion } from './EnglishNameHint.tsx';
+import { SearchStatus, SuggestionNote, useEnglishSuggestion } from './EnglishNameHint.tsx';
 import {
   englishNameProblem,
   inlineKeyAction,
@@ -420,12 +420,14 @@ export function CreateEntity({
   const [form, setForm] = useState(blank);
   // An Arabic name needs its English name: ask the web search and prefill it.
   const englishProblem = englishNameProblem(form.nameEn);
-  const suggestion = useEnglishSuggestion(
+  const hint = useEnglishSuggestion(
     kind,
     form.nameAr,
-    initial?.nameAr !== undefined && form.nameEn === '' && hasArabic(form.nameAr),
+    initial?.nameAr !== undefined && !initial.nameEn && hasArabic(initial.nameAr)
+      ? initial.nameAr
+      : null,
   );
-  const suggested = suggestion?.found ? (suggestion.englishName ?? '') : '';
+  const suggested = hint.suggestion?.found ? (hint.suggestion.englishName ?? '') : '';
   useEffect(() => {
     if (suggested) setForm((f) => (f.nameEn === '' ? { ...f, nameEn: suggested } : f));
   }, [suggested]);
@@ -488,7 +490,7 @@ export function CreateEntity({
             onChange={(e) => setForm({ ...form, nameEn: e.target.value })}
           />
         </Label>
-        {suggestion && <SuggestionNote suggestion={suggestion} />}
+        <SearchStatus hint={hint} />
         <Label text="Arabic name">
           <Input
             required
@@ -578,8 +580,8 @@ function AddRelated({
   const start = newNameStart(name);
   const [nameEn, setNameEn] = useState(start.nameEn);
   const [nameAr, setNameAr] = useState(start.nameAr);
-  const suggestion = useEnglishSuggestion(kind, nameAr, nameEn === '' && hasArabic(nameAr));
-  const suggested = suggestion?.found ? (suggestion.englishName ?? '') : '';
+  const hint = useEnglishSuggestion(kind, nameAr, start.nameEn === '' ? start.nameAr : null);
+  const suggested = hint.suggestion?.found ? (hint.suggestion.englishName ?? '') : '';
   useEffect(() => {
     if (suggested) setNameEn((v) => (v === '' ? suggested : v));
   }, [suggested]);
@@ -614,7 +616,7 @@ function AddRelated({
       >
         <Input value={nameEn} onKeyDown={onKeyDown} onChange={(e) => setNameEn(e.target.value)} />
       </Label>
-      {suggestion && <SuggestionNote suggestion={suggestion} />}
+      <SearchStatus hint={hint} />
       <Label text="Arabic name">
         <Input
           dir="rtl"

@@ -246,3 +246,21 @@ export function unitStateLabel(unit: { needsReview: boolean; status: string }): 
     return 'Already checked';
   return null;
 }
+
+/** How long to keep checking for an English name answer (the search may wait behind extraction). */
+export const GIVE_UP_AFTER_MS = 3 * 60_000;
+
+/** Whether to keep checking for an answer: not once it arrived, 3 minutes passed, or no model can search. */
+export function shouldKeepPolling(input: {
+  answered: boolean;
+  askedAt: number | null;
+  now: number;
+  searchAvailable: boolean;
+}): boolean {
+  return (
+    !input.answered &&
+    input.searchAvailable &&
+    input.askedAt !== null &&
+    input.now - input.askedAt < GIVE_UP_AFTER_MS
+  );
+}

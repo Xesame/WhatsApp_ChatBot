@@ -1,5 +1,12 @@
 import { cities, developers, englishNames, projects, type Db, type LookupSource } from '@reb/db';
-import { canSearch, englishNamePrompt, modelLabel, parseModelList, type ModelRef } from '@reb/llm';
+import {
+  apiKeysFrom,
+  canSearch,
+  englishNamePrompt,
+  modelLabel,
+  parseModelList,
+  type ModelRef,
+} from '@reb/llm';
 import { normalizeName } from '@reb/normalize';
 import { queueSettings, type PgBoss } from '@reb/queue';
 import { englishNameResultSchema, hasArabic, type EnglishNameResult } from '@reb/schema';
@@ -64,6 +71,21 @@ export function englishNameNeeded(entity: { nameEn: string; nameAr: string }): s
   if (entity.nameEn.trim() && !hasArabic(entity.nameEn)) return null;
   const arabic = hasArabic(entity.nameAr) ? entity.nameAr : entity.nameEn;
   return arabic.trim().slice(0, 200) || null;
+}
+
+/**
+ * Whether any model in LLM_LOOKUP_MODELS can search the web and has its
+ * API key, i.e. whether an English name search can run at all. The "+ New"
+ * form asks, so it does not wait for an answer that will never come.
+ */
+export function englishNameSearchAvailable(settings: Record<string, unknown>): boolean {
+  const models = parseModelList(
+    typeof settings.LLM_LOOKUP_MODELS === 'string'
+      ? settings.LLM_LOOKUP_MODELS
+      : DEFAULT_LOOKUP_MODELS,
+  );
+  const keys = apiKeysFrom(settings);
+  return models.some((m) => canSearch(m.provider) && Boolean(keys[m.provider]));
 }
 
 /** The job key: one waiting search per kind and name. */

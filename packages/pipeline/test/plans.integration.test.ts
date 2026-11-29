@@ -380,7 +380,9 @@ describe.skipIf(!testDatabaseUrl)('payment plans (real Postgres)', () => {
     const first = workbook.worksheets[0]?.getRow(2);
     expect(first?.getCell(4).value).toBeNull(); // City: no English name yet
     expect(first?.getCell(6).value).toBe('Building 5');
-    expect(first?.getCell(26).value).toBe('Lake view. English name missing for City');
+    expect(first?.getCell(26).value).toBe(
+      'Lake view. English name missing for City. Arabic words removed from Notes',
+    );
 
     const csv = (await exported('csv')).toString('utf8');
     const plansCsv = (await exported('plans-csv')).toString('utf8');
@@ -394,8 +396,14 @@ describe.skipIf(!testDatabaseUrl)('payment plans (real Postgres)', () => {
       project: 'Mivida',
       city: null,
       unitCode: 'Building 5',
-      notes: 'Lake view. English name missing for City',
-      paymentPlans: [{ plan: '10%', notes: null, downPaymentPercent: 10 }],
+      notes: 'Lake view. English name missing for City. Arabic words removed from Notes',
+      paymentPlans: [
+        {
+          plan: '10%',
+          notes: 'Arabic words removed from Label, Notes',
+          downPaymentPercent: 10,
+        },
+      ],
     });
   });
 });

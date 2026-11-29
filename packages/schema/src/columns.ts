@@ -281,9 +281,11 @@ export function toTemplateRow(unit: Unit, ctx: ExportContext): CellValue[] {
     const kind = column.english ?? 'text';
     const cell = toEnglishCell(raw, kind);
     if (cell.dropped && kind === 'name') missing.push(column.header);
-    if (cell.dropped && kind === 'code') removed.push(column.header);
+    if (cell.dropped && kind !== 'name') removed.push(column.header);
     return cell.value;
   });
+  // The building label sits beside the template columns (JSON, plan rows), so it is noted here too.
+  if (toEnglishCell(unit.building, 'code').dropped) removed.push('Building');
   const added = [
     missing.length ? `English name missing for ${missing.join(', ')}` : null,
     removed.length ? `Arabic words removed from ${removed.join(', ')}` : null,

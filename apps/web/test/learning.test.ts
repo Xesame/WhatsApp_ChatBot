@@ -15,6 +15,7 @@ import {
   rememberKey,
   siblingsChoice,
   siblingsLabel,
+  shouldKeepPolling,
   siblingsMessage,
   unitStateLabel,
 } from '../src/pages/learning.ts';
@@ -269,5 +270,19 @@ describe('English names for new entries', () => {
     expect(inlineKeyAction('Enter', 'العاصمة', 'العاصمة', false)).toBe('none');
     expect(inlineKeyAction('Enter', '', 'العاصمة', false)).toBe('none');
     expect(inlineKeyAction('Enter', 'New Capital', 'العاصمة', false)).toBe('save');
+  });
+});
+
+describe('checking for an English name answer', () => {
+  const base = { answered: false, askedAt: 1_000, now: 1_000 + 10_000, searchAvailable: true };
+  it('keeps checking only while an answer is awaited', () => {
+    expect(shouldKeepPolling(base)).toBe(true);
+    expect(shouldKeepPolling({ ...base, answered: true })).toBe(false);
+    expect(shouldKeepPolling({ ...base, searchAvailable: false })).toBe(false);
+    expect(shouldKeepPolling({ ...base, askedAt: null })).toBe(false);
+  });
+  it('gives up after 3 minutes', () => {
+    expect(shouldKeepPolling({ ...base, now: 1_000 + 179_000 })).toBe(true);
+    expect(shouldKeepPolling({ ...base, now: 1_000 + 180_000 })).toBe(false);
   });
 });

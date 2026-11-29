@@ -24,11 +24,11 @@
  */
 
 /**
- * The Arabic Unicode blocks: Arabic, Supplement, Extended-A, Presentation
+ * The Arabic Unicode blocks: Arabic, Supplement, Extended-B (0870), Extended-A, Presentation
  * Forms A and B. Forms B ends at FEFC here: FEFF in that block is the
  * byte-order mark that starts our CSV files, not an Arabic character.
  */
-const ARABIC = '\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFC';
+const ARABIC = '\u0600-\u06FF\u0750-\u077F\u0870-\u089F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFC';
 const ARABIC_CHAR = new RegExp(`[${ARABIC}]`);
 const ARABIC_RUN = new RegExp(`[${ARABIC}]+`, 'g');
 
@@ -43,6 +43,21 @@ export function toAsciiDigits(text: string): string {
     const code = d.charCodeAt(0);
     return String(code >= 0x06f0 ? code - 0x06f0 : code - 0x0660);
   });
+}
+
+/**
+ * True when the text is only Arabic punctuation and the marks around
+ * letters (diacritics, stretching): nothing to translate or to note.
+ */
+function onlyMarks(text: string): boolean {
+  for (const ch of text) {
+    const code = ch.charCodeAt(0);
+    const mark =
+      [0x60c, 0x61b, 0x61f, 0x66a, 0x66b, 0x640, 0x670].includes(code) ||
+      (code >= 0x64b && code <= 0x65f);
+    if (!mark) return false;
+  }
+  return true;
 }
 
 /** Arabic punctuation that has a plain equivalent (kept, not dropped). */
@@ -125,15 +140,23 @@ export function toEnglishCell(
 ): EnglishCell {
   if (value === null || value === undefined) return { value: null, dropped: false };
   const text = toAsciiDigits(value);
+  // A name that is empty has no English name either.
+  if (kind === 'name' && text.trim() === '') return { value: null, dropped: true };
   if (!hasArabic(text)) return { value: text, dropped: false };
   if (kind === 'name') return { value: null, dropped: true };
   const droppedWords: string[] = [];
-  const replaced = text.replace(ARABIC_RUN, (run) => {
+  const replaced = text.replace(ARABIC_RUN, (rawRun) => {
+    // Presentation forms (FB50-FEFC) are folded to the plain letters first, so the dictionary still finds the word.
+    const run = rawRun.normalize('NFKC');
     const punctuation = run
       .replace(/[^\u060C\u061B\u061F\u066A\u066B]/g, '')
       .replace(/[\u060C\u061B\u061F\u066A\u066B]/g, (ch) => PUNCTUATION[ch] ?? '');
     const key = wordKey(run.replace(/[^\u0621-\u064A\u0671-\u06D3]/g, ''));
-    if (!key) return punctuation;
+    if (!key) {
+      // Only punctuation is kept; any other Arabic mark (a form we cannot read) is dropped and noted.
+      if (!onlyMarks(run)) droppedWords.push(run);
+      return punctuation;
+    }
     const word = kind === 'code' ? CODE_WORDS[key] : undefined;
     if (word) return ` ${word}${punctuation} `;
     droppedWords.push(run);

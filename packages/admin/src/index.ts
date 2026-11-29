@@ -3,6 +3,7 @@ export {
   addAlias,
   createEntity,
   EnglishNameError,
+  EntityConflictError,
   listEnglishNeeded,
   useEnglishName,
   type EnglishNeeded,

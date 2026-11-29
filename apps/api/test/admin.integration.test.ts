@@ -467,7 +467,7 @@ describe.skipIf(!testDatabaseUrl)('admin API (real Postgres, real Better Auth)',
       url: `/api/admin/english-names/suggestion?kind=city&name=${encodeURIComponent('منطقة قديمة')}`,
       headers: as(cookie),
     });
-    expect(none.json()).toEqual({ suggestion: null });
+    expect(none.json()).toEqual({ suggestion: null, searchAvailable: true });
 
     const arabic = await app.inject({
       method: 'POST',
@@ -476,6 +476,17 @@ describe.skipIf(!testDatabaseUrl)('admin API (real Postgres, real Better Auth)',
       payload: { nameEn: 'منطقة' },
     });
     expect(arabic.statusCode).toBe(400);
+    // A name another city already has is a clear 409, not a server error.
+    const taken = await app.inject({
+      method: 'POST',
+      url: `/api/admin/entities/city/${String(id)}/english-name`,
+      headers: as(cookie),
+      payload: { nameEn: 'New Cairo' },
+    });
+    expect(taken.statusCode).toBe(409);
+    expect(taken.json<{ error: string }>().error).toMatch(
+      /already exists as city #\d+: merge them/,
+    );
     const used = await app.inject({
       method: 'POST',
       url: `/api/admin/entities/city/${String(id)}/english-name`,
