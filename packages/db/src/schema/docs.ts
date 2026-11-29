@@ -211,7 +211,8 @@ export const tableDocs: Record<string, { description: string; columns: Record<st
       bathrooms: 'Template: Bathrooms.',
       notes:
         'Template: Notes. Short English note; the export adds "Ready to move" and USD conversion notes.',
-      status: '`active`, `stale` (not seen for a while), `sold` or `withdrawn`.',
+      status:
+        '`active`, `stale` (not seen for a while), `sold`, `withdrawn` or `merged` (folded into another unit by the duplicate sweep or the owner; never shown to firms or exported).',
       price_currency:
         'Currency the prices were stated in (`EGP` or `USD`). The export converts USD to EGP.',
       building:
@@ -231,11 +232,27 @@ export const tableDocs: Record<string, { description: string; columns: Record<st
       sold_by_message_id:
         'The sold notice that marked the unit sold, if any (lets reprocessing undo it).',
       extraction_run_id: 'The latest model call that created or updated it.',
+      merged_into_id:
+        'For a `merged` unit: the unit it was folded into, which now holds its sources, prices, plans and notes.',
       first_seen_at: 'When the unit was first posted (earliest source message).',
       last_seen_at:
         'When the unit was last posted or updated (latest source message). Units not seen for STALE_AFTER_DAYS become `stale`.',
       created_at: 'When the row was created.',
       updated_at: 'When the row was last changed.',
+    },
+  },
+  duplicate_candidates: {
+    description:
+      'Pairs of units the daily duplicate sweep thinks may be the same offering but is not sure about, for the owner to merge or dismiss. One row per pair, so a dismissed pair is never listed again.',
+    columns: {
+      id: 'Identity primary key.',
+      unit_low_id: 'The pair unit with the lower id.',
+      unit_high_id: 'The pair unit with the higher id.',
+      status: '`pending` (waiting for the owner), `merged` or `dismissed` ("Not duplicates").',
+      reason:
+        'Plain-English reason the sweep gave, e.g. `Same project and type; size matches, one has no price`.',
+      found_at: 'When the sweep first found the pair.',
+      decided_at: 'When the pair was merged or dismissed.',
     },
   },
   unit_sources: {

@@ -8,6 +8,8 @@ erDiagram
   users ||--o{ access_links : "created_by"
   users ||--o{ accounts : "user_id"
   users ||--o{ audit_log : "user_id"
+  units ||--o{ duplicate_candidates : "unit_low_id"
+  units ||--o{ duplicate_candidates : "unit_high_id"
   cities ||--o{ entity_aliases : "city_id"
   developers ||--o{ entity_aliases : "developer_id"
   projects ||--o{ entity_aliases : "project_id"
@@ -38,6 +40,7 @@ erDiagram
   cities ||--o{ units : "city_id"
   messages ||--o{ units : "sold_by_message_id"
   extraction_runs ||--o{ units : "extraction_run_id"
+  units ||--o{ units : "merged_into_id"
   firms ||--o{ usage_events : "firm_id"
   users ||--o{ usage_events : "user_id"
   firms ||--o{ users : "firm_id"
@@ -88,6 +91,15 @@ erDiagram
     text name_ar
     timestamp_with_time_zone created_at
     timestamp_with_time_zone updated_at
+  }
+  duplicate_candidates {
+    bigint id PK
+    bigint unit_low_id FK
+    bigint unit_high_id FK
+    text status
+    text reason
+    timestamp_with_time_zone found_at
+    timestamp_with_time_zone decided_at
   }
   entity_aliases {
     integer id PK
@@ -329,6 +341,7 @@ erDiagram
     jsonb extras
     bigint sold_by_message_id FK
     bigint extraction_run_id FK
+    bigint merged_into_id FK
     timestamp_with_time_zone first_seen_at
     timestamp_with_time_zone last_seen_at
     timestamp_with_time_zone created_at
@@ -481,6 +494,28 @@ Canonical real estate developers (Emaar Misr, SODIC, Palm Hills, ...).
 | `name_ar` | text | no |  | Official Arabic name. |
 | `created_at` | timestamp with time zone | no |  | When the row was created. |
 | `updated_at` | timestamp with time zone | no |  | When the row was last changed. |
+
+## `duplicate_candidates`
+
+Pairs of units the daily duplicate sweep thinks may be the same offering but is not sure about, for the owner to merge or dismiss. One row per pair, so a dismissed pair is never listed again.
+
+| Column | Type | Nullable | Keys | Meaning |
+| --- | --- | --- | --- | --- |
+| `id` | bigint | no | primary key | Identity primary key. |
+| `unit_low_id` | bigint | no | → units.id | The pair unit with the lower id. |
+| `unit_high_id` | bigint | no | → units.id | The pair unit with the higher id. |
+| `status` | text | no |  | `pending` (waiting for the owner), `merged` or `dismissed` ("Not duplicates"). |
+| `reason` | text | no |  | Plain-English reason the sweep gave, e.g. `Same project and type; size matches, one has no price`. |
+| `found_at` | timestamp with time zone | no |  | When the sweep first found the pair. |
+| `decided_at` | timestamp with time zone | yes |  | When the pair was merged or dismissed. |
+
+**Indexes and constraints**
+
+- Unique index `duplicate_candidates_pair_idx` on (unit_low_id, unit_high_id)
+- Index `duplicate_candidates_status_idx` on (status)
+- Index `duplicate_candidates_high_idx` on (unit_high_id)
+- Check `duplicate_candidates_order`
+- Check `duplicate_candidates_status_check`
 
 ## `entity_aliases`
 
@@ -878,7 +913,7 @@ One row per unit offering: the 26 Primary Units template columns, then internal 
 | `bedrooms` | smallint | yes |  | Template: Bedrooms. |
 | `bathrooms` | smallint | yes |  | Template: Bathrooms. |
 | `notes` | text | yes |  | Template: Notes. Short English note; the export adds "Ready to move" and USD conversion notes. |
-| `status` | text | no |  | `active`, `stale` (not seen for a while), `sold` or `withdrawn`. |
+| `status` | text | no |  | `active`, `stale` (not seen for a while), `sold`, `withdrawn` or `merged` (folded into another unit by the duplicate sweep or the owner; never shown to firms or exported). |
 | `price_currency` | text | no |  | Currency the prices were stated in (`EGP` or `USD`). The export converts USD to EGP. |
 | `building` | text | yes |  | Building or block label as written (`V-02`, `Building B`, `عمارة 5`), often from a heading above many units. Units in different buildings are never merged. |
 | `down_payment_amount` | bigint | yes |  | Down payment as an amount (minor units), when the message stated an amount. |
@@ -892,6 +927,7 @@ One row per unit offering: the 26 Primary Units template columns, then internal 
 | `extras` | jsonb | no |  | Other data, e.g. names not in the entity list under `unmatched`. |
 | `sold_by_message_id` | bigint | yes | → messages.id | The sold notice that marked the unit sold, if any (lets reprocessing undo it). |
 | `extraction_run_id` | bigint | yes | → extraction_runs.id | The latest model call that created or updated it. |
+| `merged_into_id` | bigint | yes | → units.id | For a `merged` unit: the unit it was folded into, which now holds its sources, prices, plans and notes. |
 | `first_seen_at` | timestamp with time zone | no |  | When the unit was first posted (earliest source message). |
 | `last_seen_at` | timestamp with time zone | no |  | When the unit was last posted or updated (latest source message). Units not seen for STALE_AFTER_DAYS become `stale`. |
 | `created_at` | timestamp with time zone | no |  | When the row was created. |
@@ -913,6 +949,7 @@ One row per unit offering: the 26 Primary Units template columns, then internal 
 - Check `units_price_currency_check`
 - Check `units_installment_frequency_check`
 - Check `units_down_payment_range`
+- Check `units_merged_into`
 - Check `units_price_order`
 
 ## `usage_events`

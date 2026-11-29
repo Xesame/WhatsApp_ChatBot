@@ -88,6 +88,7 @@ The operator runs everything from a simple web console, without touching a serve
 - **Check flagged listings side by side**: the original post or flyer on the left, the extracted listing on the right. Fix a field, approve, or throw it out, in a few seconds.
 - **Every correction makes the system more accurate to test**: each reviewed listing automatically becomes a new item in the accuracy test set, so the more the operator reviews, the better the system is measured.
 - **Teach it new names**: add a new project or a new spelling ("ميفيدا", "MV") and future posts using it are recognised; merge duplicates with one click.
+- **Duplicate listings are cleaned up every night**: the system compares all listings again, merges the ones it is sure are the same unit (keeping the full price history of both), and lists near-matches for the operator to merge or dismiss with one click.
 - **See the health of the business at a glance**: messages read per day, success rate, AI cost, listings waiting for review, and anything that failed, with a retry button.
 - **Set the dollar rate and download the Excel** export from the same place.
 
