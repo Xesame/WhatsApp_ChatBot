@@ -1,3 +1,4 @@
+import { hasArabic } from '@reb/schema';
 import type { Entity, EntityKind } from '../api.ts';
 
 /**
@@ -167,7 +168,30 @@ export function inlineKeyAction(
 ): 'save' | 'cancel' | 'none' | null {
   if (key === 'Escape') return 'cancel';
   if (key !== 'Enter') return null;
-  return !saving && nameEn.trim() && nameAr.trim() ? 'save' : 'none';
+  return !saving && nameAr.trim() && !englishNameProblem(nameEn) ? 'save' : 'none';
+}
+
+/**
+ * Exports are English only, so a new place, developer or project needs an
+ * English name in English letters. Null when the name is fine, else what
+ * to tell the person.
+ */
+export function englishNameProblem(nameEn: string): string | null {
+  if (!nameEn.trim()) return 'Write its English name.';
+  if (hasArabic(nameEn)) return 'Use English letters here. The Arabic name goes in the box below.';
+  return null;
+}
+
+/**
+ * The two names a "+ New" form starts with, from the name as the message
+ * wrote it. An Arabic written name starts the Arabic box only: the English
+ * box stays empty (to be filled from the web search suggestion or by hand),
+ * because the English box may never hold Arabic.
+ */
+export function newNameStart(written: string): { nameEn: string; nameAr: string } {
+  return hasArabic(written)
+    ? { nameEn: '', nameAr: written }
+    : { nameEn: written, nameAr: written };
 }
 
 /**

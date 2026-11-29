@@ -2,15 +2,16 @@
 
 The processing steps the worker runs for each message, plus reprocessing and export.
 
-| File               | What it does                                                                                                                                                                |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/steps.ts`     | `preprocess`, `classify`, `extract` jobs; `runClassification` / `runExtraction`, shared with `pnpm eval`                                                                    |
-| `src/context.ts`   | Builds what the model reads: the message, plus the message it replies to (or the original, for an edit), scrubbed                                                           |
-| `src/prefilter.ts` | Free keyword check before any model call                                                                                                                                    |
-| `src/entities.ts`  | Name → canonical city / developer / project (exact, contained, fuzzy)                                                                                                       |
-| `src/admin.ts`     | `reprocess()` (send messages through again) and `exportUnits()` (Excel)                                                                                                     |
-| `src/lookup.ts`    | Name lookups: a live web search for an unknown project's developer and area (`queueLookups`, `runLookup`, `redoLookups` for `lookup --redo-memory`, `lookupFor` for Review) |
-| `src/recheck.ts`   | `recheckWaitingUnits()`: after a name is learned, fixes waiting units in place (never ones Hassan reviewed)                                                                 |
+| File                  | What it does                                                                                                                                                                                                                                                  |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/steps.ts`        | `preprocess`, `classify`, `extract` jobs; `runClassification` / `runExtraction`, shared with `pnpm eval`                                                                                                                                                      |
+| `src/context.ts`      | Builds what the model reads: the message, plus the message it replies to (or the original, for an edit), scrubbed                                                                                                                                             |
+| `src/prefilter.ts`    | Free keyword check before any model call                                                                                                                                                                                                                      |
+| `src/entities.ts`     | Name → canonical city / developer / project (exact, contained, fuzzy)                                                                                                                                                                                         |
+| `src/admin.ts`        | `reprocess()` (send messages through again) and `exportUnits()` (Excel, CSV, JSON: English only)                                                                                                                                                              |
+| `src/english-name.ts` | English names: a live web search for the official English name of an Arabic-only city/area, developer or project (`queueEnglishNames`, `runEnglishName`, `queueMissingEnglishNames` for `english-names --queue-missing`, `englishNameFor`). Only a suggestion |
+| `src/lookup.ts`       | Name lookups: a live web search for an unknown project's developer and area (`queueLookups`, `runLookup`, `redoLookups` for `lookup --redo-memory`, `lookupFor` for Review)                                                                                   |
+| `src/recheck.ts`      | `recheckWaitingUnits()`: after a name is learned, fixes waiting units in place (never ones Hassan reviewed)                                                                                                                                                   |
 
 **Flow**
 

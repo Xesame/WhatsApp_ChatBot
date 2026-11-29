@@ -78,3 +78,55 @@ export const nameLookups = pgTable(
     check('name_lookups_provider_check', sql`${t.provider} in (${inList(LOOKUP_PROVIDERS)})`),
   ],
 );
+
+/** Which kind of entity an English name belongs to. */
+export const ENGLISH_NAME_KINDS = ['city', 'developer', 'project'] as const;
+
+/**
+ * The official English name of a city/area, developer or project that we
+ * only know in Arabic, as found by a live web search (the "English name
+ * needed" list on Places & names). Exports must be English only, so until
+ * Hassan confirms a name (Use / Edit), the export cell stays blank.
+ *
+ * One row per (kind, Arabic name), however many entities or forms ask, so
+ * we search once. Keyed by the name, not the entity: the "+ New" form can
+ * show a suggestion before the entity exists, and a merge or rename does
+ * not lose it. A suggestion is never applied by itself.
+ *
+ * `found = false` means the search ran but did not clearly give an English
+ * name; asked again after 30 days. `unusable`: the search ran but its
+ * answer could not be read; asked again after one day.
+ */
+export const englishNames = pgTable(
+  'english_names',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    kind: text('kind', { enum: ENGLISH_NAME_KINDS }).notNull(),
+    /** The Arabic name as searched. */
+    name: text('name').notNull(),
+    /** The name in its comparable form (see @reb/normalize). */
+    nameNormalized: text('name_normalized').notNull(),
+    found: boolean('found').notNull(),
+    /** The English name from the search results, or null. */
+    englishName: text('english_name'),
+    /** Which model gave the answer. */
+    model: text('model').notNull(),
+    /** Which version of the English name prompt was used. */
+    promptVersion: text('prompt_version').notNull(),
+    /** `gemini` or `groq`: who ran the search. */
+    provider: text('provider', { enum: LOOKUP_PROVIDERS }).notNull(),
+    /** Up to 3 pages the search used: `[{ url, title }]`. */
+    sources: jsonb('sources').$type<LookupSource[]>().notNull().default([]),
+    unusable: boolean('unusable').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    uniqueIndex('english_names_kind_name_key').on(t.kind, t.nameNormalized),
+    check('english_names_kind_check', sql`${t.kind} in (${inList(ENGLISH_NAME_KINDS)})`),
+    check('english_names_provider_check', sql`${t.provider} in (${inList(LOOKUP_PROVIDERS)})`),
+  ],
+);

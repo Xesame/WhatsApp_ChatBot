@@ -64,9 +64,11 @@ export function Settings() {
             <ErrorNote error={save.error} />
           </div>
         </Card>
-        <Card title="Export to Excel">
+        <Card title="Export">
           <p className="mb-3 text-sm text-muted">
-            Downloads units in the Primary Units template (26 columns), ready to use.
+            Downloads units in the Primary Units template (26 columns), ready to use. Everything is
+            English only: a place, developer or project without an English name is left blank (see
+            "English name needed" on Places & names).
           </p>
           <label className="mb-3 flex items-center gap-2 text-sm">
             <input
@@ -77,9 +79,20 @@ export function Settings() {
             />
             Include sold, stale and withdrawn units
           </label>
-          <a href={`/api/admin/export.xlsx?all=${all}`} className={buttonClass()}>
-            Download Excel file
-          </a>
+          <div className="flex flex-wrap gap-2">
+            <a href={`/api/admin/export.xlsx?all=${all}`} className={buttonClass()}>
+              Download Excel file
+            </a>
+            <a href={`/api/admin/export.csv?all=${all}`} className={buttonClass('secondary')}>
+              Download CSV (units)
+            </a>
+            <a href={`/api/admin/export-plans.csv?all=${all}`} className={buttonClass('secondary')}>
+              Download CSV (payment plans)
+            </a>
+            <a href={`/api/admin/export.json?all=${all}`} className={buttonClass('secondary')}>
+              Download JSON
+            </a>
+          </div>
           {!effective && (
             <p className="mt-2 text-xs text-warn-ink">
               Set the dollar rate first if any unit is priced in USD.

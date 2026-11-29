@@ -1,6 +1,7 @@
 import { createAuth, upsertOwner } from '@reb/auth';
 import {
   auditLog,
+  cities,
   firms,
   mediaFiles,
   messages,
@@ -84,6 +85,10 @@ describe.skipIf(!testDatabaseUrl)('admin API (real Postgres, real Better Auth)',
       '/api/admin/groups',
       '/api/admin/media/1',
       '/api/admin/export.xlsx',
+      '/api/admin/export.csv',
+      '/api/admin/export-plans.csv',
+      '/api/admin/export.json',
+      '/api/admin/english-names',
       '/api/admin/test-messages',
     ]) {
       expect((await app.inject({ url })).statusCode, url).toBe(401);
@@ -403,6 +408,83 @@ describe.skipIf(!testDatabaseUrl)('admin API (real Postgres, real Better Auth)',
     expect(file.statusCode).toBe(200);
     expect(file.headers['content-disposition']).toMatch(/attachment; filename="primary-units-/);
     expect(file.rawPayload.subarray(0, 2).toString()).toBe('PK'); // a zip, i.e. an .xlsx
+  });
+
+  it('downloads CSV and JSON exports, English only', async () => {
+    const csv = await app.inject({ url: '/api/admin/export.csv?all=true', headers: as(cookie) });
+    expect(csv.statusCode).toBe(200);
+    expect(csv.headers['content-type']).toMatch(/text\/csv/);
+    expect(csv.headers['content-disposition']).toMatch(/filename="primary-units-.*\.csv"/);
+    const plans = await app.inject({
+      url: '/api/admin/export-plans.csv?all=true',
+      headers: as(cookie),
+    });
+    expect(plans.statusCode).toBe(200);
+    expect(plans.headers['content-disposition']).toMatch(/filename="payment-plans-.*\.csv"/);
+    const json = await app.inject({ url: '/api/admin/export.json?all=true', headers: as(cookie) });
+    expect(json.statusCode).toBe(200);
+    expect(json.headers['content-type']).toMatch(/application\/json/);
+    expect(json.headers['content-disposition']).toMatch(/filename="primary-units-.*\.json"/);
+    expect(json.json()).toHaveProperty('listings');
+    for (const response of [csv, plans, json])
+      expect(response.body).not.toMatch(/[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-ﻼ]/);
+  });
+
+  it('manages English names: list, search, suggestion, Use, and refuses Arabic', async () => {
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/admin/entities/city',
+      headers: as(cookie),
+      payload: { nameEn: 'العاصمة', nameAr: 'العاصمة' },
+    });
+    expect(created.statusCode).toBe(400);
+    expect(created.json<{ error: string }>().error).toContain('Arabic');
+
+    // An older entity whose English name is Arabic.
+    const [old] = await testDb.database.db
+      .insert(cities)
+      .values({ nameEn: 'منطقة قديمة', nameAr: 'منطقة قديمة' })
+      .returning({ id: cities.id });
+    const id = old?.id ?? 0;
+    const list = await app.inject({ url: '/api/admin/english-names', headers: as(cookie) });
+    expect(list.json()).toContainEqual(
+      expect.objectContaining({ kind: 'city', id, arabicName: 'منطقة قديمة', suggestion: null }),
+    );
+
+    // The search queue check reads pg-boss's tables: let pg-boss create them.
+    const schema = await startQueue(testDb.url, { supervise: false, onError: () => undefined });
+    await schema.stop({ graceful: false });
+    sent.length = 0;
+    const search = await app.inject({
+      method: 'POST',
+      url: '/api/admin/english-names/search',
+      headers: as(cookie),
+      payload: { kind: 'city', name: 'منطقة قديمة' },
+    });
+    expect(search.statusCode).toBe(200);
+    expect(sent).toEqual([{ queue: 'name-english', data: { kind: 'city', name: 'منطقة قديمة' } }]);
+    const none = await app.inject({
+      url: `/api/admin/english-names/suggestion?kind=city&name=${encodeURIComponent('منطقة قديمة')}`,
+      headers: as(cookie),
+    });
+    expect(none.json()).toEqual({ suggestion: null });
+
+    const arabic = await app.inject({
+      method: 'POST',
+      url: `/api/admin/entities/city/${String(id)}/english-name`,
+      headers: as(cookie),
+      payload: { nameEn: 'منطقة' },
+    });
+    expect(arabic.statusCode).toBe(400);
+    const used = await app.inject({
+      method: 'POST',
+      url: `/api/admin/entities/city/${String(id)}/english-name`,
+      headers: as(cookie),
+      payload: { nameEn: 'Old Area' },
+    });
+    expect(used.statusCode).toBe(200);
+    const [row] = await testDb.database.db.select().from(cities).where(eq(cities.id, id));
+    expect(row).toMatchObject({ nameEn: 'Old Area', nameAr: 'منطقة قديمة' });
   });
 
   it('shows stats and retries failed jobs', async () => {

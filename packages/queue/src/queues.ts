@@ -31,6 +31,16 @@ export const jobPayloads = {
     developer: z.string().max(200).nullable(),
     attempt: z.number().int().min(0).optional(),
   }),
+  /**
+   * Search the web for the official English name of a city/area, developer
+   * or project we only know in Arabic (exports are English only). Only the
+   * kind and the Arabic name are sent. `attempt`: as for `lookup`.
+   */
+  'name-english': z.object({
+    kind: z.enum(['city', 'developer', 'project']),
+    name: z.string().min(1).max(200),
+    attempt: z.number().int().min(0).optional(),
+  }),
   /** Daily: mark units not seen for STALE_AFTER_DAYS as stale. */
   lifecycle: z.object({}),
 } as const;
@@ -70,6 +80,13 @@ export const queueSettings: Record<
   // longer each time (about 1, 2, 4, 8 ... minutes) so the free quota is
   // not burned, 8 retries in all.
   lookup: { retryLimit: 8, retryDelay: 60, retryBackoff: true, retentionSeconds: 30 * 24 * 3600 },
+  // Same pace as name lookups: the same search models and free quota.
+  'name-english': {
+    retryLimit: 8,
+    retryDelay: 60,
+    retryBackoff: true,
+    retentionSeconds: 30 * 24 * 3600,
+  },
   lifecycle: {
     retryLimit: 3,
     retryDelay: 300,

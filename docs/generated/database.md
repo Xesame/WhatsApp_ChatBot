@@ -89,6 +89,21 @@ erDiagram
     timestamp_with_time_zone created_at
     timestamp_with_time_zone updated_at
   }
+  english_names {
+    integer id PK
+    text kind
+    text name
+    text name_normalized
+    boolean found
+    text english_name
+    text model
+    text prompt_version
+    text provider
+    jsonb sources
+    boolean unusable
+    timestamp_with_time_zone created_at
+    timestamp_with_time_zone updated_at
+  }
   entity_aliases {
     integer id PK
     text alias
@@ -481,6 +496,32 @@ Canonical real estate developers (Emaar Misr, SODIC, Palm Hills, ...).
 | `name_ar` | text | no |  | Official Arabic name. |
 | `created_at` | timestamp with time zone | no |  | When the row was created. |
 | `updated_at` | timestamp with time zone | no |  | When the row was last changed. |
+
+## `english_names`
+
+The official English name of a city/area, developer or project we only know in Arabic, found by a live web search. Only a suggestion on Places & names ("English name needed"): nothing changes until the owner clicks Use. Exports are English only.
+
+| Column | Type | Nullable | Keys | Meaning |
+| --- | --- | --- | --- | --- |
+| `id` | integer | no | primary key | Identity primary key. |
+| `kind` | text | no |  | city, developer or project. |
+| `name` | text | no |  | The Arabic name as searched. |
+| `name_normalized` | text | no |  | The name in comparable form. Unique with kind: each name is asked about once. |
+| `found` | boolean | no |  | Whether the search clearly gave an English name. |
+| `english_name` | text | yes |  | The English name from the search results, or empty. |
+| `model` | text | no |  | Which model gave the answer. |
+| `prompt_version` | text | no |  | Which version of the English name prompt was used. |
+| `provider` | text | no |  | gemini or groq: who ran the search. |
+| `sources` | jsonb | no |  | Up to 3 pages the search used, as a list of url and title. |
+| `unusable` | boolean | no |  | The search ran but its answer could not be read; asked again after one day. |
+| `created_at` | timestamp with time zone | no |  | When it was first saved. |
+| `updated_at` | timestamp with time zone | no |  | When it was last saved. |
+
+**Indexes and constraints**
+
+- Unique index `english_names_kind_name_key` on (kind, name_normalized)
+- Check `english_names_kind_check`
+- Check `english_names_provider_check`
 
 ## `entity_aliases`
 

@@ -4,8 +4,10 @@ import {
   extract,
   markStale,
   preprocess,
+  queueEnglishNameLater,
   queueLookupLater,
   RetryableError,
+  runEnglishName,
   runLookup,
   transcribe,
   type PipelineDeps,
@@ -89,6 +91,14 @@ await runService('worker', async ({ config, logger, database }) => {
   await handle('lookup', async (data, job) => {
     if ((await runLookup(deps, data)) === 'waiting')
       await queueLookupLater(boss, data, job.retryCount);
+  });
+
+  // English names for places, developers and projects we only know in
+  // Arabic (exports are English only): same search, same waiting rules. The
+  // answer is only a suggestion on Places & names.
+  await handle('name-english', async (data, job) => {
+    if ((await runEnglishName(deps, data)) === 'waiting')
+      await queueEnglishNameLater(boss, data, job.retryCount);
   });
 
   // Without a model API key, messages wait in the classify queue (kept 60

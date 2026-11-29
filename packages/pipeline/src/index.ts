@@ -48,6 +48,18 @@ export {
   type LookupJob,
   type SavedLookup,
 } from './lookup.ts';
+export {
+  englishNameFor,
+  englishNameNeeded,
+  entitiesWithoutEnglish,
+  queueEnglishNameLater,
+  queueEnglishNames,
+  queueMissingEnglishNames,
+  runEnglishName,
+  type EnglishNameJob,
+  type EnglishNameKind,
+  type EnglishNameSuggestion,
+} from './english-name.ts';
 export { recheckWaitingUnits } from './recheck.ts';
 export { MIN_APPROVED_FOR_RANGE, usualPricePerM2 } from './price-range.ts';
 export {

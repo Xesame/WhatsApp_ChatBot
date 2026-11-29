@@ -2,7 +2,15 @@ import { usdToEgpRate } from '@reb/admin';
 import { loadConfigOrExit } from '@reb/config';
 import { createDatabase, MESSAGE_STATUSES } from '@reb/db';
 import { importSamples, parseSamples } from '@reb/ingest';
-import { exportUnits, redoLookups, reprocess, type ReprocessFilter } from '@reb/pipeline';
+import {
+  EXPORT_FORMATS,
+  exportUnits,
+  queueMissingEnglishNames,
+  redoLookups,
+  reprocess,
+  type ExportFormat,
+  type ReprocessFilter,
+} from '@reb/pipeline';
 import { startQueue } from '@reb/queue';
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
@@ -12,15 +20,21 @@ import { parseArgs } from 'node:util';
 const usage = `Usage:
   reprocess [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--group <id>] [--status skipped,failed] [--message <id,...>]
       Send stored messages through the pipeline again (after a prompt or model change).
-  export --out <file.xlsx> [--usd-egp-rate <n>] [--message <id,...>] [--all]
-      Write units in the Primary Units template layout. Active units only unless --all.
+  export --out <file> [--format xlsx|csv|plans-csv|json] [--usd-egp-rate <n>] [--message <id,...>] [--all]
+      Write units in the Primary Units template layout, English only. The format is taken from
+      the file name (.xlsx, .csv, .json) unless --format is given: csv is the units sheet,
+      plans-csv the Payment plans sheet. Active units only unless --all.
   import <file.txt> [--group <name>] [--type developer|broker] [--keep-dates]
       Feed sample messages through the pipeline without WhatsApp: a WhatsApp "Export chat"
       file (attached files in the same folder) or a plain file with messages separated by ---.
       Times move forward so the newest message is now, unless --keep-dates.
   lookup --redo-memory
       Search the web again for project names whose saved developer / area came from Gemini's
-      memory (before lookups searched), or was "not sure" for over 30 days. Safe to run twice.`;
+      memory (before lookups searched), or was "not sure" for over 30 days. Safe to run twice.
+  english-names --queue-missing
+      Search the web for the official English name of every city/area, developer and project
+      whose English name is missing or has Arabic. The answers are suggestions on Places & names.
+      Safe to run twice.`;
 
 const [command, ...rest] = process.argv.slice(2);
 const { values, positionals } = parseArgs({
@@ -37,10 +51,12 @@ const { values, positionals } = parseArgs({
     type: { type: 'string' },
     'keep-dates': { type: 'boolean' },
     'redo-memory': { type: 'boolean' },
+    'queue-missing': { type: 'boolean' },
+    format: { type: 'string' },
   },
   allowPositionals: true,
 });
-if (!['reprocess', 'export', 'import', 'lookup'].includes(command ?? '')) {
+if (!['reprocess', 'export', 'import', 'lookup', 'english-names'].includes(command ?? '')) {
   console.log(usage);
   process.exit(command ? 1 : 0);
 }
@@ -87,6 +103,17 @@ try {
     console.log(
       `Queued ${count} name(s) to search again. The worker searches them one by one, after messages waiting for extraction.`,
     );
+  } else if (command === 'english-names') {
+    if (!values['queue-missing']) throw new Error('english-names needs --queue-missing');
+    const boss = await startQueue(config.DATABASE_URL, {
+      supervise: false,
+      onError: () => undefined,
+    });
+    const count = await queueMissingEnglishNames(database.db, boss);
+    await boss.stop({ graceful: true });
+    console.log(
+      `Queued ${count} name(s) to search. The worker searches them one by one; the answers appear on Places & names under "English name needed".`,
+    );
   } else if (command === 'import') {
     const file = positionals.at(0);
     if (!file) throw new Error('import needs a file: import <file.txt>');
@@ -128,7 +155,15 @@ try {
       'The worker is processing them now: watch Overview and Review in the admin console.',
     );
   } else {
-    if (!values.out) throw new Error('export needs --out <file.xlsx>');
+    if (!values.out) throw new Error('export needs --out <file>');
+    const byName = values.out.toLowerCase().endsWith('.json')
+      ? 'json'
+      : values.out.toLowerCase().endsWith('.csv')
+        ? 'csv'
+        : 'xlsx';
+    const format = (values.format ?? byName) as ExportFormat;
+    if (!EXPORT_FORMATS.includes(format))
+      throw new Error(`Unknown format: ${values.format} (use ${EXPORT_FORMATS.join(', ')})`);
     // --usd-egp-rate, else the rate the owner set in the admin console, else USD_EGP_RATE
     const rate = values['usd-egp-rate']
       ? Number(values['usd-egp-rate'])
@@ -137,6 +172,7 @@ try {
       usdToEgp: rate,
       messageIds: ids(values.message),
       includeInactive: values.all,
+      format,
     });
     await writeFile(values.out, file);
     console.log(`Wrote ${count} unit(s) to ${values.out}.`);

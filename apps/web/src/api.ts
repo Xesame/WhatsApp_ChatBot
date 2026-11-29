@@ -135,6 +135,26 @@ export interface Entity {
 }
 export type EntityKind = 'city' | 'developer' | 'project';
 
+/** What the web search found for the English name of an Arabic name. */
+export interface EnglishSuggestion {
+  name: string;
+  found: boolean;
+  englishName: string | null;
+  provider: 'gemini' | 'groq';
+  sources: { url: string; title: string | null }[];
+}
+
+/** An entity still waiting for an English name (Places & names, "English name needed"). */
+export interface EnglishNeeded {
+  kind: EntityKind;
+  id: number;
+  nameEn: string;
+  nameAr: string;
+  arabicName: string;
+  unitCount: number;
+  suggestion: EnglishSuggestion | null;
+}
+
 export interface Stats {
   days: {
     day: string;

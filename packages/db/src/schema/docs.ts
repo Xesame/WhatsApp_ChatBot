@@ -456,6 +456,26 @@ export const tableDocs: Record<string, { description: string; columns: Record<st
       updated_at: 'When the row was last changed.',
     },
   },
+  english_names: {
+    description:
+      'The official English name of a city/area, developer or project we only know in Arabic, found by a live web search. Only a suggestion on Places & names ("English name needed"): nothing changes until the owner clicks Use. Exports are English only.',
+    columns: {
+      id: 'Identity primary key.',
+      kind: 'city, developer or project.',
+      name: 'The Arabic name as searched.',
+      name_normalized:
+        'The name in comparable form. Unique with kind: each name is asked about once.',
+      found: 'Whether the search clearly gave an English name.',
+      english_name: 'The English name from the search results, or empty.',
+      model: 'Which model gave the answer.',
+      prompt_version: 'Which version of the English name prompt was used.',
+      provider: 'gemini or groq: who ran the search.',
+      sources: 'Up to 3 pages the search used, as a list of url and title.',
+      unusable: 'The search ran but its answer could not be read; asked again after one day.',
+      created_at: 'When it was first saved.',
+      updated_at: 'When it was last saved.',
+    },
+  },
   name_lookups: {
     description:
       'What a live web search says about a project name we had not seen before (which developer, which area). Only a hint on the Review page; never copied into a listing.',

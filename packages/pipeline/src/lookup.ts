@@ -231,7 +231,7 @@ export async function queueLookupLater(
 }
 
 /** True while messages are waiting for, or in the middle of, extraction. */
-async function extractionBusy(db: Db): Promise<boolean> {
+export async function extractionBusy(db: Db): Promise<boolean> {
   const { rows } = await db.execute<{ busy: boolean }>(
     sql`select exists (select 1 from pgboss.job
       where name = 'extract' and state in ('created', 'retry', 'active')) as busy`,

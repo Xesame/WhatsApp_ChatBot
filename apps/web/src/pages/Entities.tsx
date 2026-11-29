@@ -1,8 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type KeyboardEvent, type SyntheticEvent } from 'react';
+import { useEffect, useState, type KeyboardEvent, type SyntheticEvent } from 'react';
 import { Link } from 'react-router';
-import { api, type Entity, type EntityKind } from '../api.ts';
-import { inlineKeyAction, newEntityOption, recheckMessage, type Recheck } from './learning.ts';
+import { hasArabic } from '@reb/schema';
+import { api, type EnglishNeeded, type Entity, type EntityKind } from '../api.ts';
+import { SuggestionNote, useEnglishSuggestion } from './EnglishNameHint.tsx';
+import {
+  englishNameProblem,
+  inlineKeyAction,
+  newEntityOption,
+  newNameStart,
+  recheckMessage,
+  type Recheck,
+} from './learning.ts';
 import {
   Badge,
   Button,
@@ -30,6 +39,12 @@ const KINDS: { kind: EntityKind; label: string }[] = [
  */
 export function Entities() {
   const [kind, setKind] = useState<EntityKind>('project');
+  // The fourth view: entities that still need an English name (exports are English only).
+  const [needed, setNeeded] = useState(false);
+  const englishNeeded = useQuery({
+    queryKey: ['english-needed'],
+    queryFn: () => api<EnglishNeeded[]>('/api/admin/english-names'),
+  });
   const [search, setSearch] = useState('');
   const queryClient = useQueryClient();
   const list = useQuery({
@@ -48,6 +63,7 @@ export function Entities() {
     void queryClient.invalidateQueries({ queryKey: ['review'] });
     void queryClient.invalidateQueries({ queryKey: ['stats'] });
     await queryClient.invalidateQueries({ queryKey: ['entities'] });
+    await queryClient.invalidateQueries({ queryKey: ['english-needed'] });
   };
 
   return (
@@ -65,12 +81,18 @@ export function Entities() {
         {KINDS.map((k) => (
           <Button
             key={k.kind}
-            variant={k.kind === kind ? 'primary' : 'secondary'}
-            onClick={() => setKind(k.kind)}
+            variant={k.kind === kind && !needed ? 'primary' : 'secondary'}
+            onClick={() => {
+              setKind(k.kind);
+              setNeeded(false);
+            }}
           >
             {k.label}
           </Button>
         ))}
+        <Button variant={needed ? 'primary' : 'secondary'} onClick={() => setNeeded(true)}>
+          English name needed{englishNeeded.data ? ` (${englishNeeded.data.length})` : ''}
+        </Button>
         <Input
           className="ms-auto w-56"
           placeholder="Search"
@@ -78,22 +100,122 @@ export function Entities() {
           onChange={(e) => setSearch(e.target.value)}
         />
       </div>
-      <div className="grid gap-4 lg:grid-cols-3">
-        <div className="space-y-3 lg:col-span-2">
-          {list.isPending && <Loading />}
-          <ErrorNote error={list.error} />
-          {list.data?.map((entity) => (
-            <EntityCard key={entity.id} kind={kind} entity={entity} onChange={changed} />
+      {needed ? (
+        <div className="space-y-3">
+          <p className="text-sm text-muted">
+            Exports are English only. These have no English name yet, so their export cells stay
+            blank. The web search suggests a name; nothing is used until you click Use.
+          </p>
+          {englishNeeded.isPending && <Loading />}
+          <ErrorNote error={englishNeeded.error} />
+          {englishNeeded.data?.map((item) => (
+            <EnglishNeededCard key={`${item.kind}:${item.id}`} item={item} onChange={changed} />
           ))}
-          {list.data?.length === 0 && (
-            <p className="text-sm text-muted">
-              Nothing found. Try another search, or add it with the form on the side.
-            </p>
+          {englishNeeded.data?.length === 0 && (
+            <p className="text-sm text-muted">Every name has an English name.</p>
           )}
         </div>
-        <CreateEntity kind={kind} onCreated={(_id, counts) => changed({ recheck: counts })} />
-      </div>
+      ) : (
+        <div className="grid gap-4 lg:grid-cols-3">
+          <div className="space-y-3 lg:col-span-2">
+            {list.isPending && <Loading />}
+            <ErrorNote error={list.error} />
+            {list.data?.map((entity) => (
+              <EntityCard key={entity.id} kind={kind} entity={entity} onChange={changed} />
+            ))}
+            {list.data?.length === 0 && (
+              <p className="text-sm text-muted">
+                Nothing found. Try another search, or add it with the form on the side.
+              </p>
+            )}
+          </div>
+          <CreateEntity kind={kind} onCreated={(_id, counts) => changed({ recheck: counts })} />
+        </div>
+      )}
     </>
+  );
+}
+
+const KIND_WORD: Record<EntityKind, string> = {
+  project: 'Project',
+  developer: 'Developer',
+  city: 'Area',
+};
+
+/**
+ * One entity waiting for its English name: the web search's suggestion
+ * with Use, or a box to write it (Edit). Using a name keeps the Arabic one
+ * as its spelling.
+ */
+function EnglishNeededCard({
+  item,
+  onChange,
+}: {
+  item: EnglishNeeded;
+  onChange: (result: unknown) => Promise<void>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const suggested = item.suggestion?.found ? (item.suggestion.englishName ?? '') : '';
+  const [text, setText] = useState(suggested);
+  const save = useMutation({
+    mutationFn: (nameEn: string) =>
+      api(`/api/admin/entities/${item.kind}/${item.id}/english-name`, {
+        method: 'POST',
+        body: { nameEn },
+      }),
+    onSuccess: (result) => onChange(result),
+  });
+  const problem = englishNameProblem(text);
+  return (
+    <Card
+      title={
+        <span className="flex flex-wrap items-baseline gap-x-3">
+          <span dir="auto">{item.arabicName}</span>
+          <Badge>{KIND_WORD[item.kind]}</Badge>
+        </span>
+      }
+      actions={<Badge>{item.unitCount} units</Badge>}
+    >
+      {item.suggestion ? (
+        <SuggestionNote suggestion={item.suggestion}>
+          {suggested && (
+            <Button
+              variant="quiet"
+              size="sm"
+              disabled={save.isPending}
+              onClick={() => save.mutate(suggested)}
+            >
+              Use {suggested}
+            </Button>
+          )}
+        </SuggestionNote>
+      ) : (
+        <p className="text-xs text-muted">The web search has not answered yet.</p>
+      )}
+      <div className="mt-2">
+        {editing ? (
+          <form
+            className="flex flex-wrap items-end gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!problem) save.mutate(text);
+            }}
+          >
+            <Label text="English name" hint={text.trim() ? (problem ?? undefined) : undefined}>
+              <Input value={text} onChange={(e) => setText(e.target.value)} />
+            </Label>
+            <Button type="submit" disabled={save.isPending || problem !== null}>
+              Save
+            </Button>
+          </form>
+        ) : (
+          <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>
+            Edit
+          </Button>
+        )}
+      </div>
+      <ErrorNote error={save.error} />
+    </Card>
   );
 }
 
@@ -296,6 +418,17 @@ export function CreateEntity({
 }) {
   const blank = { nameEn: '', nameAr: '', developerId: '', cityId: '', ...initial };
   const [form, setForm] = useState(blank);
+  // An Arabic name needs its English name: ask the web search and prefill it.
+  const englishProblem = englishNameProblem(form.nameEn);
+  const suggestion = useEnglishSuggestion(
+    kind,
+    form.nameAr,
+    initial?.nameAr !== undefined && form.nameEn === '' && hasArabic(form.nameAr),
+  );
+  const suggested = suggestion?.found ? (suggestion.englishName ?? '') : '';
+  useEffect(() => {
+    if (suggested) setForm((f) => (f.nameEn === '' ? { ...f, nameEn: suggested } : f));
+  }, [suggested]);
   // Which little "new developer / area" form is open inside this one.
   const [adding, setAdding] = useState<'developer' | 'city' | null>(null);
   const developers = useQuery({
@@ -345,13 +478,17 @@ export function CreateEntity({
           create.mutate();
         }}
       >
-        <Label text="English name">
+        <Label
+          text="English name"
+          hint={form.nameEn.trim() ? (englishProblem ?? undefined) : 'Exports are English only.'}
+        >
           <Input
             required
             value={form.nameEn}
             onChange={(e) => setForm({ ...form, nameEn: e.target.value })}
           />
         </Label>
+        {suggestion && <SuggestionNote suggestion={suggestion} />}
         <Label text="Arabic name">
           <Input
             required
@@ -410,7 +547,7 @@ export function CreateEntity({
           </>
         )}
         <ErrorNote error={create.error} />
-        <Button type="submit" disabled={create.isPending}>
+        <Button type="submit" disabled={create.isPending || englishProblem !== null}>
           Add {kind === 'city' ? 'area' : kind}
         </Button>
       </form>
@@ -438,8 +575,15 @@ function AddRelated({
   onCancel: () => void;
 }) {
   const queryClient = useQueryClient();
-  const [nameEn, setNameEn] = useState(name);
-  const [nameAr, setNameAr] = useState(name);
+  const start = newNameStart(name);
+  const [nameEn, setNameEn] = useState(start.nameEn);
+  const [nameAr, setNameAr] = useState(start.nameAr);
+  const suggestion = useEnglishSuggestion(kind, nameAr, nameEn === '' && hasArabic(nameAr));
+  const suggested = suggestion?.found ? (suggestion.englishName ?? '') : '';
+  useEffect(() => {
+    if (suggested) setNameEn((v) => (v === '' ? suggested : v));
+  }, [suggested]);
+  const englishProblem = englishNameProblem(nameEn);
   const create = useMutation({
     mutationFn: () =>
       api<{ id: number }>(`/api/admin/entities/${kind}`, {
@@ -464,9 +608,13 @@ function AddRelated({
   return (
     <div className="space-y-2 rounded-control border border-line bg-bone p-2">
       <p className="text-xs font-semibold">New {word}</p>
-      <Label text="English name">
+      <Label
+        text="English name"
+        hint={nameEn.trim() ? (englishProblem ?? undefined) : 'Exports are English only.'}
+      >
         <Input value={nameEn} onKeyDown={onKeyDown} onChange={(e) => setNameEn(e.target.value)} />
       </Label>
+      {suggestion && <SuggestionNote suggestion={suggestion} />}
       <Label text="Arabic name">
         <Input
           dir="rtl"
@@ -479,7 +627,7 @@ function AddRelated({
       <div className="flex gap-2">
         <Button
           type="button"
-          disabled={create.isPending || !nameEn.trim() || !nameAr.trim()}
+          disabled={create.isPending || englishProblem !== null || !nameAr.trim()}
           onClick={() => create.mutate()}
         >
           Save {word}

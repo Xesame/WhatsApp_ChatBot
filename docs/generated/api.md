@@ -151,6 +151,38 @@ Merge this duplicate into another entity: its units, projects and spellings move
 | path | `id` | integer (1–…) | yes |
 | body | `intoId` | integer (1–…) | yes |
 
+### `GET /api/admin/english-names`
+
+Entities whose English name is missing or has Arabic, with the web search suggestion
+
+### `GET /api/admin/english-names/suggestion`
+
+The saved web search answer for an Arabic name (null if none yet)
+
+| In | Name | Type | Required |
+| --- | --- | --- | --- |
+| query | `kind` | `"city"` / `"developer"` / `"project"` | yes |
+| query | `name` | string | yes |
+
+### `POST /api/admin/english-names/search`
+
+Queue a web search for the official English name of an Arabic name
+
+| In | Name | Type | Required |
+| --- | --- | --- | --- |
+| body | `kind` | `"city"` / `"developer"` / `"project"` | yes |
+| body | `name` | string | yes |
+
+### `POST /api/admin/entities/{kind}/{id}/english-name`
+
+Set the English name (the Arabic name stays as its spelling)
+
+| In | Name | Type | Required |
+| --- | --- | --- | --- |
+| path | `kind` | `"city"` / `"developer"` / `"project"` | yes |
+| path | `id` | integer (1–…) | yes |
+| body | `nameEn` | string | yes |
+
 ## Operations
 
 ### `GET /api/admin/stats`
@@ -220,6 +252,30 @@ EGP per 1 USD, used to convert USD prices in exports
 ### `GET /api/admin/export.xlsx`
 
 Download units in the Primary Units template (active only unless all=true)
+
+| In | Name | Type | Required |
+| --- | --- | --- | --- |
+| query | `all` | string | no |
+
+### `GET /api/admin/export.csv`
+
+Download the Primary Units sheet as CSV (26 columns, English only)
+
+| In | Name | Type | Required |
+| --- | --- | --- | --- |
+| query | `all` | string | no |
+
+### `GET /api/admin/export-plans.csv`
+
+Download the Payment plans sheet as CSV (English only)
+
+| In | Name | Type | Required |
+| --- | --- | --- | --- |
+| query | `all` | string | no |
+
+### `GET /api/admin/export.json`
+
+Download every listing with its payment plans as JSON (English only)
 
 | In | Name | Type | Required |
 | --- | --- | --- | --- |

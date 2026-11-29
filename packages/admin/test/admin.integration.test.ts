@@ -1,6 +1,7 @@
 import {
   cities,
   developers,
+  englishNames,
   entityAliases,
   auditLog,
   extractionRuns,
@@ -17,6 +18,7 @@ import {
 } from '@reb/db';
 import { createTestDatabase, testDatabaseUrl, type TestDatabase } from '@reb/db/testing';
 import { seed } from '@reb/db/seed-runner';
+import { normalizeName } from '@reb/normalize';
 import { currentPlans, matchEntities, retract } from '@reb/pipeline';
 import { searchListings } from '@reb/search';
 import { asc, eq, ne } from 'drizzle-orm';
@@ -25,6 +27,9 @@ import {
   addAlias,
   connectionStatus,
   createEntity,
+  EnglishNameError,
+  listEnglishNeeded,
+  useEnglishName,
   getSetting,
   listEntities,
   mergeEntities,
@@ -1119,6 +1124,63 @@ describe.skipIf(!testDatabaseUrl)('admin (real Postgres)', () => {
       expect(view?.aliases.map((a) => a.alias).sort()).toEqual(
         ['TD', 'Test Developer', 'Test Developments', 'مطور تجريبي'].sort(),
       );
+    });
+
+    it('refuses an English name with Arabic letters, on create and on rename', async () => {
+      const { db } = testDb.database;
+      await expect(
+        createEntity(db, 'city', { nameEn: 'العاصمة', nameAr: 'العاصمة' }),
+      ).rejects.toBeInstanceOf(EnglishNameError);
+      await expect(createEntity(db, 'city', { nameEn: ' ', nameAr: 'x' })).rejects.toBeInstanceOf(
+        EnglishNameError,
+      );
+      const id = await createEntity(db, 'city', { nameEn: 'Some Place', nameAr: 'مكان' });
+      await expect(renameEntity(db, 'city', id, { nameEn: 'مكان' })).rejects.toBeInstanceOf(
+        EnglishNameError,
+      );
+    });
+
+    it('lists entities needing an English name, and Use keeps the Arabic as a spelling', async () => {
+      const { db } = testDb.database;
+      // An old entity created from an Arabic written name (English name is Arabic).
+      const [old] = await db
+        .insert(cities)
+        .values({ nameEn: 'عاصمة تجريبية', nameAr: 'عاصمة تجريبية' })
+        .returning({ id: cities.id });
+      const id = old?.id ?? 0;
+      await db.insert(englishNames).values({
+        kind: 'city',
+        name: 'عاصمة تجريبية',
+        nameNormalized: normalizeName('عاصمة تجريبية'),
+        found: true,
+        englishName: 'Test Capital',
+        model: 'gemini:gemini-flash-latest',
+        promptVersion: 'v',
+        provider: 'gemini',
+        sources: [{ url: 'https://example.com', title: 'example.com' }],
+      });
+      const needed = (await listEnglishNeeded(db)).filter((n) => n.id === id && n.kind === 'city');
+      expect(needed).toHaveLength(1);
+      expect(needed[0]).toMatchObject({
+        arabicName: 'عاصمة تجريبية',
+        suggestion: { englishName: 'Test Capital', provider: 'gemini' },
+      });
+      // Nothing is applied by itself.
+      expect((await db.select().from(cities).where(eq(cities.id, id)))[0]?.nameEn).toBe(
+        'عاصمة تجريبية',
+      );
+
+      await expect(useEnglishName(db, 'city', id, 'عاصمة')).rejects.toBeInstanceOf(
+        EnglishNameError,
+      );
+      await useEnglishName(db, 'city', id, 'Test Capital');
+      const [row] = await db.select().from(cities).where(eq(cities.id, id));
+      expect(row).toMatchObject({ nameEn: 'Test Capital', nameAr: 'عاصمة تجريبية' });
+      const [view] = await listEntities(db, 'city', 'Test Capital');
+      expect(view?.aliases.map((a) => a.alias).sort()).toEqual(
+        ['Test Capital', 'عاصمة تجريبية'].sort(),
+      );
+      expect((await listEnglishNeeded(db)).filter((n) => n.id === id)).toEqual([]);
     });
 
     it('merging a duplicate moves its units, projects and spellings, then deletes it', async () => {

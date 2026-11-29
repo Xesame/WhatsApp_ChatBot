@@ -7,6 +7,7 @@ import {
   lookupLabel,
   lookupOffer,
   lookupSourceLinks,
+  newNameStart,
   newNameButtons,
   rememberKey,
   spellingsToOffer,
@@ -168,7 +169,7 @@ export function LearnControls({
             title={`New ${WORD[kind]}`}
             offerNew={offerNew}
             onRelatedCreated={onPickOther}
-            initial={{ nameEn: creating.name, nameAr: creating.name, ...defaults }}
+            initial={{ ...newNameStart(creating.name), ...defaults }}
             onCreated={async (id) => {
               // Refresh the lists first so the drop-down knows the new entry.
               await queryClient.invalidateQueries({ queryKey: ['entities'] });

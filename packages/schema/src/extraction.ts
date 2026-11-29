@@ -109,11 +109,22 @@ export const lookupResultSchema = z.strictObject({
   city: z.string().nullable().describe('City or area it is in, or null if not clear'),
 });
 
+/**
+ * What a web search says is the official English name of an Arabic-only
+ * city/area, developer or project. `found: false` with null means "the
+ * search did not clearly say". Only a suggestion: Hassan confirms it.
+ */
+export const englishNameResultSchema = z.strictObject({
+  found: z.boolean().describe('true only if the search results clearly give its English name'),
+  english_name: z.string().nullable().describe('The official English name, or null if not clear'),
+});
+
 export type RawPaymentPlan = z.infer<typeof rawPaymentPlanSchema>;
 export type RawUnit = z.infer<typeof rawUnitSchema>;
 export type ExtractionResult = z.infer<typeof extractionResultSchema>;
 export type Classification = z.infer<typeof classificationSchema>;
 export type LookupResult = z.infer<typeof lookupResultSchema>;
+export type EnglishNameResult = z.infer<typeof englishNameResultSchema>;
 
 /** JSON Schema sent to the model; generated, never written by hand (build plan, section 7). */
 export function jsonSchemaFor(schema: z.ZodType): Record<string, unknown> {

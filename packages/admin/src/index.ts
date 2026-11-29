@@ -2,6 +2,10 @@ export { audit, type AuditEntry } from './audit.ts';
 export {
   addAlias,
   createEntity,
+  EnglishNameError,
+  listEnglishNeeded,
+  useEnglishName,
+  type EnglishNeeded,
   listEntities,
   mergeEntities,
   removeAlias,

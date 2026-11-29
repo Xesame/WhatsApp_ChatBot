@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import type { Entity } from '../src/api.ts';
 import {
   afterReview,
+  englishNameProblem,
   inlineKeyAction,
   lookupLabel,
   lookupOffer,
   lookupSourceLinks,
   newNameButtons,
+  newNameStart,
   newEntityOption,
   recheckMessage,
   rememberedSpellings,
@@ -247,5 +249,25 @@ describe('where a search answer came from', () => {
         { url: 'http://site.org/a', title: null },
       ]),
     ).toEqual([{ href: 'http://site.org/a', label: 'site.org' }]);
+  });
+});
+
+describe('English names for new entries', () => {
+  it('accepts an English name and refuses an empty or Arabic one', () => {
+    expect(englishNameProblem('Mivida')).toBeNull();
+    expect(englishNameProblem('  ')).toMatch(/English name/);
+    expect(englishNameProblem('ميفيدا')).toMatch(/English letters/);
+    expect(englishNameProblem('Mivida ميفيدا')).toMatch(/English letters/);
+  });
+
+  it('starts the "+ New" form with an empty English box when the written name is Arabic', () => {
+    expect(newNameStart('العاصمة')).toEqual({ nameEn: '', nameAr: 'العاصمة' });
+    expect(newNameStart('Mivida')).toEqual({ nameEn: 'Mivida', nameAr: 'Mivida' });
+  });
+
+  it('saves the small form with Enter only when the English name is English', () => {
+    expect(inlineKeyAction('Enter', 'العاصمة', 'العاصمة', false)).toBe('none');
+    expect(inlineKeyAction('Enter', '', 'العاصمة', false)).toBe('none');
+    expect(inlineKeyAction('Enter', 'New Capital', 'العاصمة', false)).toBe('save');
   });
 });

@@ -3,6 +3,8 @@ import {
   audit,
   connectionStatus,
   createEntity,
+  EnglishNameError,
+  listEnglishNeeded,
   failedJobs,
   getSetting,
   listEntities,
@@ -20,11 +22,19 @@ import {
   testMessages,
   testMessageSchema,
   unitView,
+  useEnglishName,
   usdToEgpRate,
 } from '@reb/admin';
 import type { Auth } from '@reb/auth';
 import { mediaFiles, messages, waGroups, GROUP_SOURCE_TYPES, type Database } from '@reb/db';
-import { exportUnits, recheckWaitingUnits } from '@reb/pipeline';
+import {
+  englishNameFor,
+  EXPORT_FILE_TYPES,
+  exportUnits,
+  queueEnglishNames,
+  recheckWaitingUnits,
+  type ExportFormat,
+} from '@reb/pipeline';
 import type { PgBoss } from '@reb/queue';
 import { asc, count, eq, sql } from 'drizzle-orm';
 import type { FastifyPluginCallback, FastifyRequest } from 'fastify';
@@ -330,7 +340,14 @@ export const adminRoutes: FastifyPluginCallback<AdminOptions & { database: Datab
       if (params.kind === 'project' && (!body.developerId || !body.cityId)) {
         return reply.code(400).send({ error: 'A project needs a developer and a city' });
       }
-      const created = await createEntity(db, params.kind, body);
+      let created: number;
+      try {
+        created = await createEntity(db, params.kind, body);
+      } catch (error) {
+        if (error instanceof EnglishNameError)
+          return reply.code(400).send({ error: error.message });
+        throw error;
+      }
       await log(request, `${params.kind}.create`, `${params.kind}:${created}`, body);
       return reply.code(201).send({ id: created, recheck: await recheck() });
     },
@@ -346,9 +363,15 @@ export const adminRoutes: FastifyPluginCallback<AdminOptions & { database: Datab
         body: z.object({ nameEn: name.optional(), nameAr: name.optional() }).strict(),
       },
     },
-    async (request) => {
+    async (request, reply) => {
       const { kind: k, id: entityId } = request.params;
-      await renameEntity(db, k, entityId, request.body);
+      try {
+        await renameEntity(db, k, entityId, request.body);
+      } catch (error) {
+        if (error instanceof EnglishNameError)
+          return reply.code(400).send({ error: error.message });
+        throw error;
+      }
       await log(request, `${k}.rename`, `${k}:${entityId}`, request.body);
       return { ok: true, recheck: await recheck() };
     },
@@ -531,31 +554,139 @@ export const adminRoutes: FastifyPluginCallback<AdminOptions & { database: Datab
     },
   );
 
+  // The same rows feed every format (see exportUnits), English only.
+  const exportRoutes: { path: string; format: ExportFormat; summary: string; file: string }[] = [
+    {
+      path: '/export.xlsx',
+      format: 'xlsx',
+      summary: 'Download units in the Primary Units template (active only unless all=true)',
+      file: 'primary-units',
+    },
+    {
+      path: '/export.csv',
+      format: 'csv',
+      summary: 'Download the Primary Units sheet as CSV (26 columns, English only)',
+      file: 'primary-units',
+    },
+    {
+      path: '/export-plans.csv',
+      format: 'plans-csv',
+      summary: 'Download the Payment plans sheet as CSV (English only)',
+      file: 'payment-plans',
+    },
+    {
+      path: '/export.json',
+      format: 'json',
+      summary: 'Download every listing with its payment plans as JSON (English only)',
+      file: 'primary-units',
+    },
+  ];
+  for (const route of exportRoutes) {
+    api.get(
+      route.path,
+      {
+        schema: {
+          tags: ['Settings'],
+          summary: route.summary,
+          querystring: z.object({ all: z.stringbool().default(false) }),
+        },
+      },
+      async (request, reply) => {
+        const usdToEgp = await usdToEgpRate(db, options.usdEgpRateFallback);
+        let result: Awaited<ReturnType<typeof exportUnits>>;
+        try {
+          result = await exportUnits(database, {
+            usdToEgp,
+            includeInactive: request.query.all,
+            format: route.format,
+          });
+        } catch (error) {
+          return reply
+            .code(400)
+            .send({ error: error instanceof Error ? error.message : String(error) });
+        }
+        await log(request, 'units.export', null, {
+          count: result.count,
+          all: request.query.all,
+          format: route.format,
+        });
+        const day = new Date().toISOString().slice(0, 10);
+        const type = EXPORT_FILE_TYPES[route.format];
+        return reply
+          .type(type.contentType)
+          .header(
+            'content-disposition',
+            `attachment; filename="${route.file}-${day}.${type.extension}"`,
+          )
+          .send(result.file);
+      },
+    );
+  }
+
+  // English names: exports are English only, so every city/area, developer
+  // and project needs one. The web search only suggests; "Use" applies it.
+
   api.get(
-    '/export.xlsx',
+    '/english-names',
     {
       schema: {
-        tags: ['Settings'],
-        summary: 'Download units in the Primary Units template (active only unless all=true)',
-        querystring: z.object({ all: z.stringbool().default(false) }),
+        tags: ['Entities'],
+        summary:
+          'Entities whose English name is missing or has Arabic, with the web search suggestion',
+      },
+    },
+    () => listEnglishNeeded(db),
+  );
+
+  api.get(
+    '/english-names/suggestion',
+    {
+      schema: {
+        tags: ['Entities'],
+        summary: 'The saved web search answer for an Arabic name (null if none yet)',
+        querystring: z.object({ kind, name }),
+      },
+    },
+    async (request) => ({
+      suggestion: await englishNameFor(db, request.query.kind, request.query.name),
+    }),
+  );
+
+  api.post(
+    '/english-names/search',
+    {
+      schema: {
+        tags: ['Entities'],
+        summary: 'Queue a web search for the official English name of an Arabic name',
+        body: z.object({ kind, name }).strict(),
+      },
+    },
+    async (request) => ({
+      queued: await queueEnglishNames(db, options.boss, [request.body]),
+    }),
+  );
+
+  api.post(
+    '/entities/:kind/:id/english-name',
+    {
+      schema: {
+        tags: ['Entities'],
+        summary: 'Set the English name (the Arabic name stays as its spelling)',
+        params: z.object({ kind, id }),
+        body: z.object({ nameEn: name }).strict(),
       },
     },
     async (request, reply) => {
-      const usdToEgp = await usdToEgpRate(db, options.usdEgpRateFallback);
-      let result: Awaited<ReturnType<typeof exportUnits>>;
+      const { kind: k, id: entityId } = request.params;
       try {
-        result = await exportUnits(database, { usdToEgp, includeInactive: request.query.all });
+        await useEnglishName(db, k, entityId, request.body.nameEn);
       } catch (error) {
-        return reply
-          .code(400)
-          .send({ error: error instanceof Error ? error.message : String(error) });
+        if (error instanceof EnglishNameError)
+          return reply.code(400).send({ error: error.message });
+        throw error;
       }
-      await log(request, 'units.export', null, { count: result.count, all: request.query.all });
-      const day = new Date().toISOString().slice(0, 10);
-      return reply
-        .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-        .header('content-disposition', `attachment; filename="primary-units-${day}.xlsx"`)
-        .send(result.file);
+      await log(request, `${k}.english-name`, `${k}:${entityId}`, request.body);
+      return { recheck: await recheck() };
     },
   );
 

@@ -8,7 +8,8 @@ The single definition of the listing fields (build plan, rule 1). Everything els
 | `src/extraction.ts` | What the model returns (`rawUnitSchema`): raw phrases as written, never numbers it computed, plus the classification schema. `jsonSchemaFor()` turns them into the JSON Schema sent to the model. |
 | `src/unit.ts`       | A unit after normalization (`unitSchema`): the 26 template fields plus internal ones; money in minor units with a currency                                                                        |
 | `src/columns.ts`    | The Primary Units template: each header, its database column, its rule, and how it is exported                                                                                                    |
-| `src/export.ts`     | Writes the Excel file (exceljs) in the exact template layout                                                                                                                                      |
+| `src/english.ts`    | `toEnglishCell`, `hasArabic`, `toAsciiDigits` and the code-word dictionary: every export cell is English only (Arabic names blank with a note, Arabic digits to 0-9, Arabic words dropped)        |
+| `src/export.ts`     | `buildExportRows` (the one place rows are made) and the Excel, CSV and JSON writers in the exact template layout                                                                                  |
 | `template/`         | Put the original `primary-units-template.xlsx` here; a test then checks the export's header row against it                                                                                        |
 
 **Why it is designed this way**

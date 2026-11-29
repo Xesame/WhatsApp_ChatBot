@@ -15,6 +15,8 @@ Everything the owner's admin console does, as plain functions over the database.
 
 **Design notes**
 
+- **English names.** Exports are English only, so `createEntity` and `renameEntity` refuse an English name with Arabic letters (`EnglishNameError`). `listEnglishNeeded` lists the entities without one with the web search suggestion; `useEnglishName` sets it and keeps the Arabic name as the Arabic name and a spelling. Nothing is applied until it is called.
+
 - **Corrections use the pipeline's own schema.** `editableUnitSchema` is picked from `unitSchema` in `@reb/schema`, so a correction can't store a value the pipeline itself would reject (a 150% down payment, an unknown unit type). Prices are minor units (piastres), like everywhere else.
 - **A price correction fixes the latest price-history row** rather than adding one: a misread price is an extraction mistake, not a market change.
 - **Approve** sets confidence to 1 and clears the review reasons. **Reject** ("Not a listing") marks the unit `withdrawn`, so it leaves exports and search; its history stays.

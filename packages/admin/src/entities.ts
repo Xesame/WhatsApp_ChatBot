@@ -8,6 +8,13 @@ import {
   type Db,
 } from '@reb/db';
 import { normalizeName } from '@reb/normalize';
+import {
+  englishNameFor,
+  englishNameNeeded,
+  entitiesWithoutEnglish,
+  type EnglishNameSuggestion,
+} from '@reb/pipeline';
+import { hasArabic } from '@reb/schema';
 import { and, asc, eq, ilike, or, sql } from 'drizzle-orm';
 import { NotFoundError } from './review.ts';
 
@@ -114,11 +121,29 @@ export async function removeAlias(db: Db, aliasId: number): Promise<void> {
   await db.delete(entityAliases).where(eq(entityAliases.id, aliasId));
 }
 
+/**
+ * Exports are English only, so the English name of a city/area, developer
+ * or project must be written in English letters. Used by every way of
+ * adding or renaming an entity.
+ */
+export class EnglishNameError extends Error {
+  override name = 'EnglishNameError';
+}
+
+function assertEnglish(nameEn: string): void {
+  if (!nameEn.trim()) throw new EnglishNameError('The English name is empty');
+  if (hasArabic(nameEn))
+    throw new EnglishNameError(
+      'The English name has Arabic letters: write its English name (the Arabic name goes in the Arabic field)',
+    );
+}
+
 export async function createEntity(
   db: Db,
   kind: EntityKind,
   input: { nameEn: string; nameAr: string; developerId?: number; cityId?: number },
 ): Promise<number> {
+  assertEnglish(input.nameEn);
   let id: number | undefined;
   if (kind === 'project') {
     if (!input.developerId || !input.cityId)
@@ -151,6 +176,7 @@ export async function renameEntity(
   input: { nameEn?: string; nameAr?: string },
 ): Promise<void> {
   const table = TABLES[kind];
+  if (input.nameEn?.trim()) assertEnglish(input.nameEn);
   const set: Record<string, string> = {};
   if (input.nameEn?.trim()) set.nameEn = input.nameEn.trim();
   if (input.nameAr?.trim()) set.nameAr = input.nameAr.trim();
@@ -220,4 +246,67 @@ export async function mergeEntities(
     await tx.delete(entityAliases).where(and(eq(column, fromId)));
     await tx.delete(table).where(eq(table.id, fromId));
   });
+}
+
+/** One entity that still needs an English name, with the web search's suggestion if there is one. */
+export interface EnglishNeeded {
+  kind: EntityKind;
+  id: number;
+  nameEn: string;
+  nameAr: string;
+  /** The Arabic name that was searched. */
+  arabicName: string;
+  unitCount: number;
+  suggestion: EnglishNameSuggestion | null;
+}
+
+/**
+ * Every city/area, developer and project whose English name is missing or
+ * has Arabic letters, most-used first, with what the web search found for
+ * it (a suggestion only: nothing is applied until Hassan clicks Use).
+ */
+export async function listEnglishNeeded(db: Db): Promise<EnglishNeeded[]> {
+  const entities = await entitiesWithoutEnglish(db);
+  const out: EnglishNeeded[] = [];
+  for (const entity of entities) {
+    const arabicName = englishNameNeeded(entity);
+    if (!arabicName) continue;
+    const [{ count }] = (await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(units)
+      .where(eq(unitColumn(entity.kind), entity.id))) as [{ count: number }];
+    out.push({
+      ...entity,
+      arabicName,
+      unitCount: count,
+      suggestion: await englishNameFor(db, entity.kind, arabicName),
+    });
+  }
+  return out.sort((a, b) => b.unitCount - a.unitCount || a.id - b.id);
+}
+
+/**
+ * "Use": sets the English name. The Arabic name it replaced stays as the
+ * Arabic name and as a spelling, so messages written in Arabic still match.
+ */
+export async function useEnglishName(
+  db: Db,
+  kind: EntityKind,
+  id: number,
+  englishName: string,
+): Promise<void> {
+  assertEnglish(englishName);
+  const table = TABLES[kind];
+  const [row] = await db
+    .select({ nameEn: table.nameEn, nameAr: table.nameAr })
+    .from(table)
+    .where(eq(table.id, id));
+  if (!row) throw new NotFoundError(`${kind} ${id} not found`);
+  const arabic = englishNameNeeded(row);
+  const set: Record<string, string> = { nameEn: englishName.trim() };
+  // The Arabic field takes the Arabic name when it has none of its own.
+  if (arabic && !hasArabic(row.nameAr)) set.nameAr = arabic;
+  await db.update(table).set(set).where(eq(table.id, id));
+  await addAlias(db, kind, id, englishName);
+  if (arabic) await addAlias(db, kind, id, arabic);
 }
