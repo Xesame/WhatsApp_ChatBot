@@ -97,6 +97,15 @@ export const envSchema = z.object({
       usedBy: 'api',
       examples: ['http://localhost:4173'],
     }),
+  FIRM_DASHBOARD: z
+    .enum(['on', 'off'])
+    .default('off')
+    .meta({
+      description:
+        'Whether the firm (client) side of the site is switched on: the firm dashboard under `/app`, the Firms page, invitations and firm sign-in. `off` (default) hides it: those API routes answer 404, the site shows only the admin console, and firm users cannot sign in. Nothing is deleted; set `on` to bring it back.',
+      usedBy: 'api',
+      examples: ['off'],
+    }),
   SENDER_HASH_SALT: z
     .string()
     .min(32, 'must be at least 32 characters; generate one with `openssl rand -hex 32`')

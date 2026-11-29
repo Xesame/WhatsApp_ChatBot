@@ -613,9 +613,24 @@ docker compose exec -it api node apps/api/src/create-owner.ts --email you@exampl
 pnpm eval:from-review          # reviewed messages → eval/cases/review-message-<id>/ (on your machine)
 ```
 
+**A second admin (for Hassan's friend).** Several owner-level accounts can exist; each signs in at the same page and sees the same console. With one owner already there, a new e-mail is refused unless the command carries `--another`, so a typo can never add an admin by accident:
+
+```sh
+docker compose exec -it api node apps/api/src/create-owner.ts --email friend@example.com --name "Friend's name" --another
+```
+
+The friend (or Hassan, with the friend beside him) types the password at the hidden prompt; it is never written on the command line or printed. Running the command again for the same e-mail resets that person's password (no `--another` needed).
+
 Running `create-owner` again for the same e-mail resets the password. The password is typed at a hidden prompt (nothing is shown, not even `*`; Backspace works, Ctrl-C cancels), handled in `apps/api/src/hidden-input.ts` with Node's public terminal API only. Without a terminal (for example `exec -T`), set `OWNER_PASSWORD` instead.
 
-**Firm dashboard (Phase 6)** at `PUBLIC_URL/app`, in Arabic (right to left) or English, chosen per user with the switch in the top bar.
+**The firm dashboard switch (`FIRM_DASHBOARD`).** Since 29 November 2026 the site is used only by Hassan and one friend, and listings reach their own customer-facing app through exports, so the firm side is **hidden by default but kept in the code**. `FIRM_DASHBOARD=off` (the default; set it in `.env`, then `docker compose up -d api`):
+
+- API: the firm dashboard routes (`/api/app/*` except `/api/app/me`), the firm management routes in `/api/admin` (firms, team, invitations, user links, remove/restore) and the invitation links (`/api/links/*`) are not registered, so they answer 404. Owner routes (`/api/admin/*` for review, names, groups, jobs, settings, exports) work as before.
+- Sign-in: only owner-level accounts may sign in. A firm user is refused (403, "The firm dashboard is switched off"), also when they already had a session. Their accounts, firms, notes and searches stay in the database untouched.
+- Web: the page asks `GET /api/config` (no sign-in needed, answers `{"firmDashboard": false}`) when it opens, so flipping the setting needs only an API restart, not a rebuild. Off, the `/app` pages and the **Firms** and **Listings** items of the console menu are not there, and a visit to `/app...` or `/firms` lands on the Overview. Note that the console's own **Listings** page was the firm search seen as the owner, so it goes too while the switch is off; use the exports (Settings page) to look at listings in Excel.
+- `FIRM_DASHBOARD=on` brings back exactly the behaviour described in this chapter.
+
+**Firm dashboard (Phase 6)** (only while `FIRM_DASHBOARD=on`) at `PUBLIC_URL/app`, in Arabic (right to left) or English, chosen per user with the switch in the top bar.
 
 | Page               | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -677,6 +692,7 @@ Edit `.env`:
 - `POSTGRES_PASSWORD`: a long random value (`openssl rand -hex 24` makes one). Put the same password in `DATABASE_URL`. It is only applied the first time the database volume is created (see runbook "Database password rejected").
 - `SENDER_HASH_SALT`: the output of `openssl rand -hex 32`. **Never change it later**: the same sender would get a different hash. Keep a copy with your other secrets.
 - `AUTH_SECRET`: another `openssl rand -hex 32`. It signs login sessions; changing it signs everyone out.
+- `FIRM_DASHBOARD` (optional, `off` by default): `on` shows the firm side (firm dashboard, Firms page, invitations, firm sign-in). Leave it `off` while only you and your friend use the site.
 - `PUBLIC_URL`: the address you open the admin console at. Leave `http://localhost:4173` on your own machine; on the server it becomes the `https://` address (Phase 8).
 - `WA_PAIRING_PHONE` (optional): the scraper's own number, digits only (e.g. `201001234567`), if you prefer typing an 8-character code over scanning a QR code.
 
@@ -786,6 +802,8 @@ docker compose exec worker node apps/worker/src/cli.ts export --out /tmp/units.x
 **Adding or correcting names and spellings:** **Places & names**. Add a spelling when a project keeps coming in unrecognised (the review reason says "project name unclear"); merge when the same place exists twice. Bulk changes can still go in `packages/db/seed/*.ts` (`pnpm test`, then `docker compose up -d --build`); the seed only adds and updates, never deletes.
 
 **Checking the system:** `docker compose ps` (all healthy?) and `docker compose logs -f --since 10m <service>`.
+
+**Adding a second admin (the friend):** run `docker compose exec -it api node apps/api/src/create-owner.ts --email <their e-mail> --name "<their name>" --another` (chapter 7, "Owner commands"); they type the password at the prompt. To reset a forgotten password, run it again for the same e-mail without `--another`.
 
 **Adding or removing groups to watch:** the **Groups** page. The scraper number must first be added to the group from a phone; the group then appears on the page, unwatched.
 
@@ -1269,3 +1287,4 @@ Docker Hub's anonymous pull limit. Run `docker login`, or wait and retry.
 | 2026-11-23 | **Name lookups come from a live web search, never from memory** (Hassan's decision; replaces the two 2026-11-21 memory-only rows). Gemini with Google Search first, Groq `openai/gpt-oss-120b` with browser search when Gemini cannot search (free-tier quota or tool not allowed); an answer without proof of a search is not used, and when no model got to search nothing is saved and the job is retried, rather than asking without search. Old memory answers are asked again and no longer shown; Review names who searched and links up to 3 sources |
 | 2026-11-23 | **An answer cut off at the output limit is a failed attempt, never a result; Groq, OpenRouter and Cerebras get an explicit output limit (16,384) and gpt-oss low reasoning effort.** Found live: Groq stopped long price lists at its 3,072-token default, the cut JSON still parsed, and a 25-unit list replaced its units with 6-10                                                                                                                                                                                                                        |
 | 2026-11-23 | **Lookup failures are split to spare the free quota.** A search that ran but gave an unreadable answer is saved as "not sure" for one day; no search at all (quota, outage) saves nothing and retries with growing waits (8 retries from 60 s); one name gets at most 20 runs in all, waits included. The queue's settings are updated at start, so existing databases get them too                                                                                                                                                                          |
+| 2026-11-29 | **The firm side is hidden behind `FIRM_DASHBOARD` (default `off`); the code and data stay.** Off: firm and invitation routes answer 404, firm users cannot sign in, the web shows only the console (it reads the setting from `GET /api/config`, so no rebuild is needed). A second owner-level login is added with `create-owner --another`                                                                                                                                                                                                                 | Hassan: the site is for him and one friend; listings go to their own app through exports; "hide it, keep the code"                                                                                                                  | Deleting the firm code; a build-time web setting (needs a rebuild to flip)        |

@@ -34,7 +34,7 @@ export function Login() {
           : e instanceof ApiError && e.status === 401
             ? t('login.wrong')
             : e instanceof ApiError && e.status === 403
-              ? t('login.blocked')
+              ? t(e.message === 'firm_dashboard_off' ? 'login.firmOff' : 'login.blocked')
               : t('common.error'),
       );
     } finally {

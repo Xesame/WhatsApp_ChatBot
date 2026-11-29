@@ -53,7 +53,11 @@ describe.skipIf(!testDatabaseUrl)('admin API (real Postgres, real Better Auth)',
       logger: createLogger('api', 'silent'),
       database: testDb.database,
       admin: {
-        auth: createAuth(testDb.database.db, { secret: 'y'.repeat(32), baseUrl: PUBLIC_URL }),
+        auth: createAuth(testDb.database.db, {
+          secret: 'y'.repeat(32),
+          baseUrl: PUBLIC_URL,
+          firmDashboard: true,
+        }),
         boss: {
           retry: (queue: string, id: string) => retried.push(`${queue}/${id}`),
           send: (queue: string, data: unknown) => {
@@ -64,6 +68,7 @@ describe.skipIf(!testDatabaseUrl)('admin API (real Postgres, real Better Auth)',
         mediaDir,
         publicUrl: PUBLIC_URL,
         usdEgpRateFallback: undefined,
+        firmDashboard: true,
       },
     });
     await app.ready();

@@ -2,7 +2,7 @@
 
 **Every primary-market listing posted in Egypt's developer and broker WhatsApp groups, turned into one clean, searchable, always-current database.**
 
-_Last updated: 22 November 2026 · Status: core system, operator console and firm dashboard built and tested; first live run with real groups is next._
+_Last updated: 29 November 2026 · Status: core system and operator console built and tested; listings leave through exports into the owners' own app. The firm dashboard is built and tested but switched off; first live run with real groups is next._
 
 ---
 
@@ -115,7 +115,9 @@ Developers rarely offer one payment plan: a single price list can offer five (0%
 - **The operator can correct them**: edit, add or remove a plan, or clear them all, in the same review screen.
 - **Excel export**: the 26-column template is untouched; a second sheet lists every plan next to its unit.
 
-### 12. A dashboard firms can use from day one, in Arabic or English
+### 12. A dashboard firms can use, in Arabic or English (built, currently switched off)
+
+_Today the system feeds its owners' own customer-facing app through exports (Excel, CSV, JSON), and the site is used only by the owner and one partner. The firm dashboard described here is fully built and tested but hidden by one setting (`FIRM_DASHBOARD`); switching it on brings it back exactly as described, with nothing rebuilt._
 
 Each firm gets its own login and a dashboard built for brokers, with a clean, confident look of its own (a dark search banner, listing cards that lead with area, size, price and payment plan, and a true right-to-left Arabic version):
 
@@ -141,7 +143,7 @@ Each firm gets its own login and a dashboard built for brokers, with a clean, co
 
 ---
 
-## What firms will get
+## What firms will get (when the firm dashboard is switched on)
 
 | For agents                                                                                             | For firm managers                                           |
 | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
@@ -154,16 +156,16 @@ Each firm gets its own login and a dashboard built for brokers, with a clean, co
 
 ## Progress
 
-| Stage                                   | What it delivers                                                                      | Status                                                                            |
-| --------------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| Foundation                              | Secure, documented base; market knowledge of cities, developers and projects          | ✅ Built and tested                                                               |
-| Capture                                 | Reads the chosen WhatsApp groups and never loses a message                            | ✅ Built and tested · live run waits for the dedicated number                     |
-| Understanding listings                  | Turns text listings into structured data in the firm's template, with accuracy checks | ✅ Built and tested · accuracy figures after the first real-message test set      |
-| Flyers and PDFs                         | Reads images, price-sheet screenshots and PDF brochures                               | ✅ Built and tested · accuracy figures after the first real-flyer test set        |
-| One unit, price history, sold and stale | Duplicates merged, price changes tracked, sold and inactive units marked              | ✅ Built and tested                                                               |
-| Operator console                        | Connect the number, choose groups, review flagged listings, from a browser            | ✅ Built and tested · pairing a real number waits for the dedicated number        |
-| Firm dashboard                          | Multi-firm search, saved searches, exports, Arabic and English                        | ✅ Built and tested · first paying firm after plans, pricing and the legal review |
-| Chat bot and alerts                     | Ask in plain language on WhatsApp, Telegram backup, instant alerts                    | ⏭ Next                                                                            |
-| Launch                                  | Hosted server, daily backups, monitoring, usage reports                               | Planned                                                                           |
+| Stage                                   | What it delivers                                                                      | Status                                                                       |
+| --------------------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Foundation                              | Secure, documented base; market knowledge of cities, developers and projects          | ✅ Built and tested                                                          |
+| Capture                                 | Reads the chosen WhatsApp groups and never loses a message                            | ✅ Built and tested · live run waits for the dedicated number                |
+| Understanding listings                  | Turns text listings into structured data in the firm's template, with accuracy checks | ✅ Built and tested · accuracy figures after the first real-message test set |
+| Flyers and PDFs                         | Reads images, price-sheet screenshots and PDF brochures                               | ✅ Built and tested · accuracy figures after the first real-flyer test set   |
+| One unit, price history, sold and stale | Duplicates merged, price changes tracked, sold and inactive units marked              | ✅ Built and tested                                                          |
+| Operator console                        | Connect the number, choose groups, review flagged listings, from a browser            | ✅ Built and tested · pairing a real number waits for the dedicated number   |
+| Firm dashboard                          | Multi-firm search, saved searches, exports, Arabic and English                        | ✅ Built and tested · switched off for now (one setting turns it on)         |
+| Chat bot and alerts                     | Ask in plain language on WhatsApp, Telegram backup, instant alerts                    | ⏭ Next                                                                       |
+| Launch                                  | Hosted server, daily backups, monitoring, usage reports                               | Planned                                                                      |
 
 **Honest status:** everything marked "Built and tested" works and is covered by automated tests. It has not yet run on live group traffic. That first live run, and published accuracy figures from a test set of real messages, are the next milestones.

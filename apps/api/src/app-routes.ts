@@ -48,6 +48,8 @@ export interface AppRoutesOptions {
   mediaDir: string;
   publicUrl: string;
   usdEgpRateFallback: number | undefined;
+  /** FIRM_DASHBOARD. Off: only /me is served; every other dashboard route answers 404. */
+  firmDashboard: boolean;
 }
 
 declare module 'fastify' {
@@ -78,7 +80,7 @@ export const appRoutes: FastifyPluginCallback<AppRoutesOptions> = (parent, optio
     if (fromOtherSite(request, publicOrigin)) {
       return reply.code(403).send({ error: 'Request from another site refused' });
     }
-    const result = await sessionUser(options.auth, db, request);
+    const result = await sessionUser(options.auth, db, request, options.firmDashboard);
     if ('status' in result) return reply.code(result.status).send({ error: result.error });
     request.user = result.user;
   });
@@ -140,6 +142,13 @@ export const appRoutes: FastifyPluginCallback<AppRoutesOptions> = (parent, optio
       return { locale: request.body.locale };
     },
   );
+
+  // Everything below is the firm dashboard (and the owner's listing browser). Kept in
+  // the code, but with FIRM_DASHBOARD=off it is not registered, so it answers 404.
+  if (!options.firmDashboard) {
+    done();
+    return;
+  }
 
   // Listings
 

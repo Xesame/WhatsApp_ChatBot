@@ -24,6 +24,7 @@ const boss = await startQueue(config.DATABASE_URL, {
 const auth = createAuth(database.db, {
   secret: config.AUTH_SECRET ?? '', // required for the api; loadConfigOrExit checked it
   baseUrl: config.PUBLIC_URL,
+  firmDashboard: config.FIRM_DASHBOARD === 'on',
 });
 const app = buildApp({
   logger,
@@ -34,6 +35,7 @@ const app = buildApp({
     mediaDir: config.MEDIA_DIR,
     publicUrl: config.PUBLIC_URL,
     usdEgpRateFallback: config.USD_EGP_RATE,
+    firmDashboard: config.FIRM_DASHBOARD === 'on',
   },
 });
 

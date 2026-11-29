@@ -28,6 +28,26 @@ export async function setPassword(db: Db, userId: string, password: string): Pro
   }
 }
 
+/**
+ * What `create-owner` would do for this e-mail: make the very first owner,
+ * reset the password of an existing owner-level account, or add *another*
+ * owner next to existing ones. The command asks for `--another` in the last
+ * case, so an owner is never added by a typo in the e-mail.
+ */
+export type OwnerPlan = 'first' | 'reset' | 'another';
+
+export async function ownerPlan(db: Db, emailInput: string): Promise<OwnerPlan> {
+  const email = emailInput.trim().toLowerCase();
+  const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
+  if (existing) return 'reset';
+  const [owner] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.role, 'owner'))
+    .limit(1);
+  return owner ? 'another' : 'first';
+}
+
 export async function upsertOwner(
   db: Db,
   input: { name: string; email: string; password: string },

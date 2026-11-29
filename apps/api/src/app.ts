@@ -46,16 +46,30 @@ export function buildApp(options: { logger: Logger; database: Database; admin?: 
       database: options.database,
       prefix: '/api/admin',
     });
+    // The settings the web page needs before it can decide what to show.
+    app.get(
+      '/api/config',
+      {
+        schema: {
+          tags: ['Service'],
+          summary: 'Public settings for the web page (firm dashboard on or off)',
+        },
+      },
+      () => ({ firmDashboard: options.admin?.firmDashboard ?? false }),
+    );
     void app.register(appRoutes, {
       ...options.admin,
       database: options.database,
       prefix: '/api/app',
     });
-    void app.register(linkRoutes, {
-      db: options.database.db,
-      publicUrl: options.admin.publicUrl,
-      prefix: '/api/links',
-    });
+    // Invitation and password-reset links are only for firm users.
+    if (options.admin.firmDashboard) {
+      void app.register(linkRoutes, {
+        db: options.database.db,
+        publicUrl: options.admin.publicUrl,
+        prefix: '/api/links',
+      });
+    }
   }
   return app;
 }

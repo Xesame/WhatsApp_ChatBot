@@ -19,16 +19,18 @@ export interface SignedInUser extends Actor {
 /**
  * Who is signed in, or why not: 401 without a session, 403 when the person
  * was removed or their firm is suspended or past its contract (checked on
- * every request, so it takes effect at once).
+ * every request, so it takes effect at once). With the firm dashboard off,
+ * only owner-level accounts get through.
  */
 export async function sessionUser(
   auth: Auth,
   db: Db,
   request: FastifyRequest,
+  firmDashboard = true,
 ): Promise<{ user: SignedInUser } | { status: 401 | 403; error: string }> {
   const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
   if (!session) return { status: 401, error: 'Sign in first' };
-  const problem = await accessProblem(db, session.user.id);
+  const problem = await accessProblem(db, session.user.id, new Date(), { firmDashboard });
   if (problem) return { status: 403, error: problem };
   const u = session.user as typeof session.user & {
     role?: SignedInUser['role'];

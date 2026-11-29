@@ -2,7 +2,7 @@ import { accounts, users } from '@reb/db';
 import { createTestDatabase, testDatabaseUrl, type TestDatabase } from '@reb/db/testing';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createAuth, upsertOwner } from '../src/index.ts';
+import { createAuth, ownerPlan, upsertOwner } from '../src/index.ts';
 
 describe.skipIf(!testDatabaseUrl)('owner login (real Postgres, real Better Auth)', () => {
   let testDb: TestDatabase;
@@ -91,5 +91,30 @@ describe.skipIf(!testDatabaseUrl)('owner login (real Postgres, real Better Auth)
     await expect(
       upsertOwner(testDb.database.db, { name: 'H', email: 'h@example.com', password: 'short' }),
     ).rejects.toThrow(/10 characters/);
+  });
+
+  it('adds a second owner next to the first; both sign in, and the plan says which case it is', async () => {
+    const { db } = testDb.database;
+    expect(await ownerPlan(db, 'owner@example.com')).toBe('reset');
+    expect(await ownerPlan(db, 'Friend@Example.com')).toBe('another');
+    await upsertOwner(db, {
+      name: 'Friend',
+      email: 'friend@example.com',
+      password: 'friend password 1',
+    });
+    expect(await ownerPlan(db, 'friend@example.com')).toBe('reset');
+    expect((await signIn('friend@example.com', 'friend password 1')).status).toBe(200);
+    expect((await signIn('owner@example.com', 'a brand new password')).status).toBe(200);
+    const owners = await db.select().from(users).where(eq(users.role, 'owner'));
+    expect(owners.map((u) => u.email).sort()).toEqual(['friend@example.com', 'owner@example.com']);
+  });
+
+  it('is "first" when no owner exists yet', async () => {
+    const fresh = await createTestDatabase(testDatabaseUrl ?? '');
+    try {
+      expect(await ownerPlan(fresh.database.db, 'new@example.com')).toBe('first');
+    } finally {
+      await fresh.drop();
+    }
   });
 });

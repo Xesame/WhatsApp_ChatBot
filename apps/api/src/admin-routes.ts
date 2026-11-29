@@ -55,6 +55,8 @@ export interface AdminOptions {
   publicUrl: string;
   /** USD_EGP_RATE, used for exports until the owner sets a rate in Settings. */
   usdEgpRateFallback: number | undefined;
+  /** FIRM_DASHBOARD. Off: the firm management routes below are not registered (404). */
+  firmDashboard: boolean;
 }
 
 export interface Owner {
@@ -94,7 +96,7 @@ export const adminRoutes: FastifyPluginCallback<AdminOptions & { database: Datab
     if (fromOtherSite(request, publicOrigin)) {
       return reply.code(403).send({ error: 'Request from another site refused' });
     }
-    const result = await sessionUser(options.auth, db, request);
+    const result = await sessionUser(options.auth, db, request, options.firmDashboard);
     if ('status' in result) return reply.code(result.status).send({ error: result.error });
     const { user } = result;
     if (user.role !== 'owner') return reply.code(403).send({ error: 'Owner only' });
@@ -559,145 +561,147 @@ export const adminRoutes: FastifyPluginCallback<AdminOptions & { database: Datab
     },
   );
 
-  // Firms and their users (Phase 6)
-
-  api.get(
-    '/firms',
-    {
-      schema: {
-        tags: ['Firms'],
-        summary: 'Every firm with its plan, users and usage in the last 30 days',
+  // Firms and their users (Phase 6). Kept in the code but only registered while the
+  // firm dashboard is switched on (FIRM_DASHBOARD); off, these answer 404.
+  if (options.firmDashboard) {
+    api.get(
+      '/firms',
+      {
+        schema: {
+          tags: ['Firms'],
+          summary: 'Every firm with its plan, users and usage in the last 30 days',
+        },
       },
-    },
-    (request) => listFirms(db, actorOf(request)),
-  );
+      (request) => listFirms(db, actorOf(request)),
+    );
 
-  api.post(
-    '/firms',
-    {
-      schema: {
-        tags: ['Firms'],
-        summary: 'Create a firm',
-        body: firmInputSchema.required({ name: true }),
+    api.post(
+      '/firms',
+      {
+        schema: {
+          tags: ['Firms'],
+          summary: 'Create a firm',
+          body: firmInputSchema.required({ name: true }),
+        },
       },
-    },
-    async (request, reply) => {
-      const firmId = await createFirm(db, actorOf(request), request.body);
-      await log(request, 'firm.create', `firm:${firmId}`, request.body);
-      return reply.code(201).send({ id: firmId });
-    },
-  );
+      async (request, reply) => {
+        const firmId = await createFirm(db, actorOf(request), request.body);
+        await log(request, 'firm.create', `firm:${firmId}`, request.body);
+        return reply.code(201).send({ id: firmId });
+      },
+    );
 
-  api.patch(
-    '/firms/:id',
-    {
-      schema: {
-        tags: ['Firms'],
-        summary:
-          'Change a firm: plan, user limit, contract dates, notes; suspend (signs its users out) or reactivate',
-        params: z.object({ id }),
-        body: firmInputSchema,
+    api.patch(
+      '/firms/:id',
+      {
+        schema: {
+          tags: ['Firms'],
+          summary:
+            'Change a firm: plan, user limit, contract dates, notes; suspend (signs its users out) or reactivate',
+          params: z.object({ id }),
+          body: firmInputSchema,
+        },
       },
-    },
-    async (request) => {
-      await updateFirm(db, actorOf(request), request.params.id, request.body);
-      await log(request, 'firm.update', `firm:${request.params.id}`, request.body);
-      return { ok: true };
-    },
-  );
+      async (request) => {
+        await updateFirm(db, actorOf(request), request.params.id, request.body);
+        await log(request, 'firm.update', `firm:${request.params.id}`, request.body);
+        return { ok: true };
+      },
+    );
 
-  api.get(
-    '/firms/:id/team',
-    {
-      schema: {
-        tags: ['Firms'],
-        summary: "A firm's users: invited, active or removed",
-        params: z.object({ id }),
+    api.get(
+      '/firms/:id/team',
+      {
+        schema: {
+          tags: ['Firms'],
+          summary: "A firm's users: invited, active or removed",
+          params: z.object({ id }),
+        },
       },
-    },
-    (request) => listTeam(db, actorOf(request), request.params.id),
-  );
+      (request) => listTeam(db, actorOf(request), request.params.id),
+    );
 
-  api.get(
-    '/firms/:id/usage',
-    {
-      schema: {
-        tags: ['Firms'],
-        summary: 'Searches, exports and listing views per day',
-        params: z.object({ id }),
-        querystring: z.object({ days: z.coerce.number().int().min(1).max(365).default(30) }),
+    api.get(
+      '/firms/:id/usage',
+      {
+        schema: {
+          tags: ['Firms'],
+          summary: 'Searches, exports and listing views per day',
+          params: z.object({ id }),
+          querystring: z.object({ days: z.coerce.number().int().min(1).max(365).default(30) }),
+        },
       },
-    },
-    (request) => usageByDay(db, request.params.id, request.query.days),
-  );
+      (request) => usageByDay(db, request.params.id, request.query.days),
+    );
 
-  api.post(
-    '/firms/:id/invitations',
-    {
-      schema: {
-        tags: ['Firms'],
-        summary:
-          'Add a firm admin or agent; returns the invitation link to send them (valid 7 days)',
-        params: z.object({ id }),
-        body: inviteSchema,
+    api.post(
+      '/firms/:id/invitations',
+      {
+        schema: {
+          tags: ['Firms'],
+          summary:
+            'Add a firm admin or agent; returns the invitation link to send them (valid 7 days)',
+          params: z.object({ id }),
+          body: inviteSchema,
+        },
       },
-    },
-    async (request, reply) => {
-      const invited = await inviteUser(db, actorOf(request), request.params.id, request.body);
-      await log(request, 'user.invite', `user:${invited.userId}`, {
-        firmId: request.params.id,
-        role: request.body.role,
-        email: request.body.email,
-      });
-      return reply.code(201).send({
-        userId: invited.userId,
-        link: passwordLink(options.publicUrl, invited.token),
-        expiresAt: invited.expiresAt,
-      });
-    },
-  );
+      async (request, reply) => {
+        const invited = await inviteUser(db, actorOf(request), request.params.id, request.body);
+        await log(request, 'user.invite', `user:${invited.userId}`, {
+          firmId: request.params.id,
+          role: request.body.role,
+          email: request.body.email,
+        });
+        return reply.code(201).send({
+          userId: invited.userId,
+          link: passwordLink(options.publicUrl, invited.token),
+          expiresAt: invited.expiresAt,
+        });
+      },
+    );
 
-  api.post(
-    '/users/:userId/link',
-    {
-      schema: {
-        tags: ['Firms'],
-        summary:
-          'A new invitation (if they never signed in) or password-reset link for a firm user',
-        params: z.object({ userId: z.uuid() }),
+    api.post(
+      '/users/:userId/link',
+      {
+        schema: {
+          tags: ['Firms'],
+          summary:
+            'A new invitation (if they never signed in) or password-reset link for a firm user',
+          params: z.object({ userId: z.uuid() }),
+        },
       },
-    },
-    async (request) => {
-      const created = await newAccessLink(db, actorOf(request), request.params.userId);
-      await log(request, `user.link.${created.purpose}`, `user:${request.params.userId}`);
-      return {
-        purpose: created.purpose,
-        link: passwordLink(options.publicUrl, created.token),
-        expiresAt: created.expiresAt,
-      };
-    },
-  );
+      async (request) => {
+        const created = await newAccessLink(db, actorOf(request), request.params.userId);
+        await log(request, `user.link.${created.purpose}`, `user:${request.params.userId}`);
+        return {
+          purpose: created.purpose,
+          link: passwordLink(options.publicUrl, created.token),
+          expiresAt: created.expiresAt,
+        };
+      },
+    );
 
-  api.patch(
-    '/users/:userId',
-    {
-      schema: {
-        tags: ['Firms'],
-        summary: 'Remove a firm user (signs them out, blocks sign-in) or restore them',
-        params: z.object({ userId: z.uuid() }),
-        body: z.object({ removed: z.boolean() }),
+    api.patch(
+      '/users/:userId',
+      {
+        schema: {
+          tags: ['Firms'],
+          summary: 'Remove a firm user (signs them out, blocks sign-in) or restore them',
+          params: z.object({ userId: z.uuid() }),
+          body: z.object({ removed: z.boolean() }),
+        },
       },
-    },
-    async (request) => {
-      await setRemoved(db, actorOf(request), request.params.userId, request.body.removed);
-      await log(
-        request,
-        request.body.removed ? 'user.remove' : 'user.restore',
-        `user:${request.params.userId}`,
-      );
-      return { ok: true };
-    },
-  );
+      async (request) => {
+        await setRemoved(db, actorOf(request), request.params.userId, request.body.removed);
+        await log(
+          request,
+          request.body.removed ? 'user.remove' : 'user.restore',
+          `user:${request.params.userId}`,
+        );
+        return { ok: true };
+      },
+    );
+  }
 
   api.setErrorHandler(sendError);
   done();
