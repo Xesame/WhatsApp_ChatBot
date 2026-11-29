@@ -63,9 +63,12 @@ function close(
   return gap <= Math.max(fraction * Math.max(aHigh, bHigh), minimum);
 }
 
-const sameCode = (a: string | null, b: string | null) =>
-  (a ? normalizeName(a).replace(/\s+/g, '') : '') ===
-  (b ? normalizeName(b).replace(/\s+/g, '') : '');
+/** A unit code for comparing: same letters, ignoring case and spaces ("A 12" = "a12"); "" for none. */
+export const codeKey = (code: string | null) =>
+  code ? normalizeName(code).replace(/\s+/g, '') : '';
+
+/** True when both codes are the same, or both are missing. */
+export const sameCode = (a: string | null, b: string | null) => codeKey(a) === codeKey(b);
 
 /** A building label for comparing: same letters, ignoring case, spaces and dashes ("V-02" = "v 02"). */
 const buildingKey = (label: string) => normalizeName(label).replace(/[\s\-–_]+/g, '');
@@ -74,7 +77,7 @@ const buildingKey = (label: string) => normalizeName(label).replace(/[\s\-–_]+
  * True when both sides name a building and the names differ. One side
  * unknown is not a conflict: a repost often leaves the building out.
  */
-const buildingsConflict = (a: string | null, b: string | null) =>
+export const buildingsConflict = (a: string | null, b: string | null) =>
   !!a && !!b && buildingKey(a) !== buildingKey(b);
 
 /** The roof, as a floor number above any real floor. */
@@ -107,7 +110,7 @@ function floorSpans(floor: string): [number, number][] | null {
  * kept only the first floor ("5th & 6 & 7" → "5"), and a post for floors
  * 5-7 may be reposted as "5th floor".
  */
-function floorsConflict(a: string | null, b: string | null): boolean {
+export function floorsConflict(a: string | null, b: string | null): boolean {
   const x = a ? floorSpans(a) : null;
   const y = b ? floorSpans(b) : null;
   if (!x || !y) return false;
