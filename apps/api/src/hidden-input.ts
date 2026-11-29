@@ -49,7 +49,7 @@ export function typeHidden(state: HiddenTyping, chunk: string): HiddenTyping {
 export async function askHidden(question: string): Promise<string> {
   const { stdin, stdout } = process;
   if (!stdin.isTTY)
-    throw new Error('No terminal to type the password in; set OWNER_PASSWORD instead');
+    throw new Error('No terminal to type the password in; run the command with `exec -it`');
   stdout.write(question);
   return new Promise((resolve, reject) => {
     let state: HiddenTyping = { answer: '', done: false, cancelled: false };

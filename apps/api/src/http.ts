@@ -1,6 +1,7 @@
 import { NotFoundError as ReviewNotFound } from '@reb/admin';
 import { accessProblem, type Auth } from '@reb/auth';
-import type { Db } from '@reb/db';
+import { sessions, type Db } from '@reb/db';
+import { eq } from 'drizzle-orm';
 import type { Actor } from '@reb/firms';
 import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
@@ -31,7 +32,13 @@ export async function sessionUser(
   const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
   if (!session) return { status: 401, error: 'Sign in first' };
   const problem = await accessProblem(db, session.user.id, new Date(), { firmDashboard });
-  if (problem) return { status: 403, error: problem };
+  if (problem) {
+    // A firm session that outlived the switch is ended, so it cannot come back to life
+    // if the switch is turned on again later without the person signing in again.
+    if (problem === 'firm_dashboard_off')
+      await db.delete(sessions).where(eq(sessions.id, session.session.id));
+    return { status: 403, error: problem };
+  }
   const u = session.user as typeof session.user & {
     role?: SignedInUser['role'];
     firmId?: number | null;

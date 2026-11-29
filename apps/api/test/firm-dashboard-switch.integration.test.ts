@@ -135,9 +135,15 @@ describe.skipIf(!testDatabaseUrl)('FIRM_DASHBOARD switch (real Postgres, real Be
     const refused = await signIn(off, 'admin@alpha.example');
     expect(refused.status).toBe(403);
     expect(refused.body).toContain('firm_dashboard_off');
-    expect((await call(off, before.cookie, 'GET', '/api/app/me')).statusCode).toBe(403);
+    // The old session is refused, and ended: the next try has no session at all.
     expect((await call(off, before.cookie, 'GET', '/api/app/listings')).statusCode).toBe(403);
+    expect((await call(off, before.cookie, 'GET', '/api/app/me')).statusCode).toBe(401);
     await off.close();
+    // Even with the switch back on, the revoked session does not work.
+    const on2 = build(true);
+    await on2.ready();
+    expect((await call(on2, before.cookie, 'GET', '/api/app/me')).statusCode).toBe(401);
+    await on2.close();
   });
 
   it('on: the firm routes are there, and the firm data was never touched', async () => {

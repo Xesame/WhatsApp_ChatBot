@@ -36,6 +36,12 @@ export function DashboardShell() {
     onMutate: (next) => setLocale(next),
   });
 
+  const signOut = async () => {
+    await api('/api/auth/sign-out', { method: 'POST', body: {} }).catch(() => undefined);
+    queryClient.clear();
+    await navigate('/login');
+  };
+
   if (me.isPending)
     return (
       <div className="p-8">
@@ -45,22 +51,24 @@ export function DashboardShell() {
   if (me.error instanceof ApiError && me.error.status === 401)
     return <Navigate to="/login" replace />;
   if (me.error) {
+    const refused = me.error instanceof ApiError && me.error.status === 403;
     return (
       <div className="p-8">
         <ErrorNote
           error={
-            me.error instanceof ApiError && me.error.status === 403 ? t('login.blocked') : me.error
+            refused
+              ? t(me.error.message === 'firm_dashboard_off' ? 'login.firmOff' : 'login.blocked')
+              : me.error
           }
         />
+        {refused && (
+          <Button className="mt-4" variant="quiet" onClick={() => void signOut()}>
+            {t('nav.signOut')}
+          </Button>
+        )}
       </div>
     );
   }
-
-  const signOut = async () => {
-    await api('/api/auth/sign-out', { method: 'POST', body: {} }).catch(() => undefined);
-    queryClient.clear();
-    await navigate('/login');
-  };
   const links: [string, string][] = [['/app', t('nav.search')]];
   if (config.data?.firmDashboard) links.push(['/app/saved', t('nav.saved')]);
   if (me.data.role === 'firm_admin') links.push(['/app/team', t('nav.team')]);

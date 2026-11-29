@@ -49,6 +49,7 @@ export function App() {
           <Route path="listings/:id" element={<Listing />} />
           {firmDashboard && <Route path="saved" element={<Saved />} />}
           {firmDashboard && <Route path="team" element={<Team />} />}
+          {!firmDashboard && <Route path="*" element={<Navigate to="/app" replace />} />}
         </Route>
         <Route element={<AdminShell />}>
           <Route index element={<Overview />} />

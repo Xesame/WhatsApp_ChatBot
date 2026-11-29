@@ -621,7 +621,7 @@ docker compose exec -it api node apps/api/src/create-owner.ts --email friend@exa
 
 The friend (or Hassan, with the friend beside him) types the password at the hidden prompt; it is never written on the command line or printed. Running the command again for the same e-mail resets that person's password (no `--another` needed).
 
-Running `create-owner` again for the same e-mail resets the password. The password is typed at a hidden prompt (nothing is shown, not even `*`; Backspace works, Ctrl-C cancels), handled in `apps/api/src/hidden-input.ts` with Node's public terminal API only. Without a terminal (for example `exec -T`), set `OWNER_PASSWORD` instead.
+Running `create-owner` again for the same e-mail resets the password. The password is typed at a hidden prompt (nothing is shown, not even `*`; Backspace works, Ctrl-C cancels), handled in `apps/api/src/hidden-input.ts` with Node's public terminal API only. There is no way to pass the password on the command line or in the environment; without a terminal (for example `exec -T`) the command stops, so always use `exec -it`. An e-mail that belongs to a firm user is refused ("belongs to a firm user; not changed"), never promoted to owner.
 
 **The firm dashboard switch (`FIRM_DASHBOARD`).** Since 29 November 2026 the site is used only by Hassan and one friend, and listings reach their own customer-facing app through exports, so the firm side is **hidden by default but kept in the code**. `FIRM_DASHBOARD=off` (the default; set it in `.env`, then `docker compose up -d api`):
 

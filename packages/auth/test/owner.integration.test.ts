@@ -1,4 +1,4 @@
-import { accounts, users } from '@reb/db';
+import { accounts, firms, users } from '@reb/db';
 import { createTestDatabase, testDatabaseUrl, type TestDatabase } from '@reb/db/testing';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -107,6 +107,28 @@ describe.skipIf(!testDatabaseUrl)('owner login (real Postgres, real Better Auth)
     expect((await signIn('owner@example.com', 'a brand new password')).status).toBe(200);
     const owners = await db.select().from(users).where(eq(users.role, 'owner'));
     expect(owners.map((u) => u.email).sort()).toEqual(['friend@example.com', 'owner@example.com']);
+  });
+
+  it('never promotes a firm user to owner, and says so', async () => {
+    const { db } = testDb.database;
+    const [firm] = await db
+      .insert(firms)
+      .values({ name: 'Alpha Realty' })
+      .returning({ id: firms.id });
+    await db.insert(users).values({
+      id: 'firm-user-1',
+      firmId: firm?.id,
+      name: 'Firm Agent',
+      email: 'agent@firm.example',
+      role: 'agent',
+      emailVerified: true,
+    });
+    expect(await ownerPlan(db, 'agent@firm.example')).toBe('firm_user');
+    await expect(
+      upsertOwner(db, { name: 'X', email: 'agent@firm.example', password: 'some password 123' }),
+    ).rejects.toThrow('agent@firm.example belongs to a firm user; not changed');
+    const [row] = await db.select().from(users).where(eq(users.email, 'agent@firm.example'));
+    expect(row?.role).toBe('agent');
   });
 
   it('is "first" when no owner exists yet', async () => {
