@@ -211,18 +211,36 @@ export interface PlannedMerge {
   reason: string;
 }
 
+/** A pair's key, whatever the order: "12:40" for units 12 and 40. */
+export const pairKey = (a: number, b: number) => (a < b ? `${a}:${b}` : `${b}:${a}`);
+
+export interface PlanOptions {
+  tolerances?: Tolerances;
+  /** Pairs Hassan marked "Not duplicates" (`pairKey`): never merged automatically. */
+  dismissed?: ReadonlySet<string>;
+}
+
+/**
+ * True when the daily sweep may merge `a` and `b` without asking: the pair
+ * is `sure` and Hassan never said they are different units.
+ */
+export function mayAutoMerge(a: SweepUnit, b: SweepUnit, options: PlanOptions = {}): boolean {
+  if (options.dismissed?.has(pairKey(a.id, b.id))) return false;
+  return compareUnits(a, b, options.tolerances ?? DEFAULT_TOLERANCES)?.verdict === 'sure';
+}
+
 /**
  * Turns `sure` pairs into merges, transitively: when A = B and B = C, all
- * three become one unit (the one `chooseKept` prefers among them). Two
- * groups are joined only when every unit of one is at least a possible
- * duplicate of every unit of the other, so a chain can never fold two
- * siblings of a price list, or two different floors, together. Each merge
- * names the kept unit of its whole group.
+ * three become one unit (the one `chooseKept` prefers among them). A group
+ * forms only when EVERY pair inside it is sure and none was dismissed:
+ * A = B and B = C with A and C only "possible" (or dismissed, or on
+ * different floors) merges A and B, and leaves C to be listed for Hassan.
+ * Each merge names the kept unit of its whole group.
  */
 export function planMerges(
   units: readonly SweepUnit[],
   pairs: readonly DuplicatePair[],
-  t: Tolerances = DEFAULT_TOLERANCES,
+  options: PlanOptions = {},
 ): PlannedMerge[] {
   const byId = new Map(units.map((u) => [u.id, u]));
   const groupOf = new Map<number, SweepUnit[]>();
@@ -241,9 +259,8 @@ export function planMerges(
     const a = group(pair.keepId);
     const b = group(pair.dropId);
     if (a === b || a.length === 0 || b.length === 0) continue;
-    // Every member must at least possibly be the same unit as every other:
-    // A (floor 3) = B (no floor) = C (floor 5) must not make A and C one.
-    const apart = a.some((x) => b.some((y) => compareUnits(x, y, t) === null));
+    // Every member must be surely the same unit as every other member.
+    const apart = a.some((x) => b.some((y) => !mayAutoMerge(x, y, options)));
     if (apart) continue;
     const joined = [...a, ...b];
     for (const unit of joined) groupOf.set(unit.id, joined);

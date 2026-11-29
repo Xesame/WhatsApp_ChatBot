@@ -5,6 +5,7 @@ import {
   DEFAULT_TOLERANCES,
   findDuplicates,
   looseTolerances,
+  pairKey,
   planMerges,
   type SweepUnit,
 } from '../src/index.ts';
@@ -234,6 +235,55 @@ describe('findDuplicates', () => {
 });
 
 describe('planMerges', () => {
+  const plan = (units: SweepUnit[], dismissed: string[] = []) =>
+    planMerges(units, findDuplicates(units), { dismissed: new Set(dismissed) }).map((m) => [
+      m.keepId,
+      m.dropId,
+    ]);
+
+  it('never merges a pair Hassan dismissed, even when it is sure now', () => {
+    const a = unit({ id: 70 });
+    const b = unit({ id: 71 });
+    expect(plan([a, b], [pairKey(70, 71)])).toEqual([]);
+    expect(pairKey(71, 70)).toBe(pairKey(70, 71));
+  });
+
+  it('a dismissed pair keeps a chain apart (A = C, C = B, A / B dismissed)', () => {
+    const a = unit({ id: 72 });
+    const b = unit({ id: 73 });
+    const c = unit({ id: 74 });
+    expect(plan([a, b, c], [pairKey(72, 73)])).toEqual([[72, 74]]);
+  });
+
+  it('forms a group only when every pair inside it is sure', () => {
+    // A = B and B = C are sure, but A and C are only close: C stays out.
+    const a = unit({
+      id: 75,
+      minArea: 100,
+      maxArea: 100,
+      minPrice: 500_000_000,
+      maxPrice: 500_000_000,
+    });
+    const b = unit({
+      id: 76,
+      minArea: 104,
+      maxArea: 104,
+      minPrice: 540_000_000,
+      maxPrice: 540_000_000,
+    });
+    const c = unit({
+      id: 77,
+      minArea: 108,
+      maxArea: 108,
+      minPrice: 590_000_000,
+      maxPrice: 590_000_000,
+    });
+    expect(compareUnits(a, b)?.verdict).toBe('sure');
+    expect(compareUnits(b, c)?.verdict).toBe('sure');
+    expect(compareUnits(a, c)?.verdict).toBe('possible');
+    expect(plan([a, b, c])).toEqual([[75, 76]]);
+  });
+
   it('merges a chain into one kept unit', () => {
     const a = unit({ id: 30, approved: true, firstSeenAt: new Date('2026-11-09') });
     const b = unit({ id: 31, firstSeenAt: new Date('2026-11-01') });
