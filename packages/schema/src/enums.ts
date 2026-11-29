@@ -43,7 +43,12 @@ export const PAYMENTS_PER_YEAR: Record<InstallmentFrequency, number> = {
 /** What a message is about (classification). */
 export const MESSAGE_INTENTS = ['listing', 'price_update', 'sold', 'not_relevant'] as const;
 
-export const UNIT_STATUSES = ['active', 'stale', 'sold', 'withdrawn'] as const;
+/**
+ * `merged`: the daily duplicate sweep (or Hassan) folded this unit into
+ * another one (`merged_into_id`). Kept, not deleted, so old links still lead
+ * somewhere; never shown to firms or exported.
+ */
+export const UNIT_STATUSES = ['active', 'stale', 'sold', 'withdrawn', 'merged'] as const;
 
 export type Category = (typeof CATEGORIES)[number];
 export type UnitType = (typeof UNIT_TYPES)[number];

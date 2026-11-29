@@ -50,3 +50,5 @@ export {
   plansHaveAmounts,
   writePlans,
 } from './plans.ts';
+export { mergeUnits, MergeRefused, type MergeOptions } from './merge.ts';
+export { sweepDuplicates, type SweepResult } from './sweep.ts';

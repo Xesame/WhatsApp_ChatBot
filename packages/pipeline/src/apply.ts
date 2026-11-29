@@ -37,7 +37,7 @@ export interface ApplyResult {
 }
 
 /** Fields that describe the unit itself; a repost fills them in when they were unknown. */
-const DESCRIPTIVE_FIELDS = [
+export const DESCRIPTIVE_FIELDS = [
   'category',
   'developerId',
   'cityId',
@@ -58,6 +58,12 @@ const DESCRIPTIVE_FIELDS = [
 ] as const satisfies readonly (keyof Unit & keyof UnitRow)[];
 
 /**
+ * The lock every change to which units exist takes (matching a message,
+ * merging duplicates), held until the transaction ends.
+ */
+export const UNITS_LOCK = sql`select pg_advisory_xact_lock(hashtext('reb:units'))`;
+
+/**
  * Steps 7 and 8 of the pipeline (dedup, merge, price history, sold) for one
  * message, inside the caller's transaction.
  *
@@ -70,7 +76,7 @@ const DESCRIPTIVE_FIELDS = [
  * short (no model calls inside), so the lock costs nothing noticeable.
  */
 export async function applyExtraction(tx: Db, input: ApplyInput): Promise<ApplyResult> {
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtext('reb:units'))`);
+  await tx.execute(UNITS_LOCK);
   await retract(tx, input.message.id);
 
   const result: ApplyResult = { created: [], merged: [], priceChanged: [], sold: [], notes: [] };
