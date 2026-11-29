@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, NavLink, Outlet, useNavigate } from 'react-router';
 import { api, ApiError, type Me } from '../api.ts';
+import { useConfig } from '../config.ts';
 import { useDocumentLanguage, useI18n } from '../i18n.tsx';
 import { Button, cx, ErrorNote, Loading, Wordmark } from '../ui.tsx';
 
@@ -13,6 +14,7 @@ export function useMe() {
 /** Layout of the firm dashboard: top bar, language switch, and the page. */
 export function DashboardShell() {
   const me = useMe();
+  const config = useConfig();
   const i18n = useI18n();
   const { t, locale, setLocale } = i18n;
   const navigate = useNavigate();
@@ -59,10 +61,8 @@ export function DashboardShell() {
     queryClient.clear();
     await navigate('/login');
   };
-  const links: [string, string][] = [
-    ['/app', t('nav.search')],
-    ['/app/saved', t('nav.saved')],
-  ];
+  const links: [string, string][] = [['/app', t('nav.search')]];
+  if (config.data?.firmDashboard) links.push(['/app/saved', t('nav.saved')]);
   if (me.data.role === 'firm_admin') links.push(['/app/team', t('nav.team')]);
   if (me.data.role === 'owner') links.push(['/', t('nav.admin')]);
 

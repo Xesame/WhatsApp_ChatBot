@@ -48,7 +48,7 @@ export interface AppRoutesOptions {
   mediaDir: string;
   publicUrl: string;
   usdEgpRateFallback: number | undefined;
-  /** FIRM_DASHBOARD. Off: only /me is served; every other dashboard route answers 404. */
+  /** FIRM_DASHBOARD. Off: only /me, the language and the listing search/detail/media/export routes (for the owner) are served; notes, saved searches, team and usage answer 404. */
   firmDashboard: boolean;
 }
 
@@ -143,14 +143,8 @@ export const appRoutes: FastifyPluginCallback<AppRoutesOptions> = (parent, optio
     },
   );
 
-  // Everything below is the firm dashboard (and the owner's listing browser). Kept in
-  // the code, but with FIRM_DASHBOARD=off it is not registered, so it answers 404.
-  if (!options.firmDashboard) {
-    done();
-    return;
-  }
-
-  // Listings
+  // Listings (the owner's listing browser too, so these stay with FIRM_DASHBOARD=off;
+  // sessionUser then lets only owner-level accounts in)
 
   api.get(
     '/options',
@@ -280,6 +274,13 @@ export const appRoutes: FastifyPluginCallback<AppRoutesOptions> = (parent, optio
         .send(file);
     },
   );
+
+  // Everything below belongs to firm accounts (notes, saved searches, team, usage). Kept
+  // in the code, but with FIRM_DASHBOARD=off it is not registered, so it answers 404.
+  if (!options.firmDashboard) {
+    done();
+    return;
+  }
 
   // Notes (private to the firm)
 

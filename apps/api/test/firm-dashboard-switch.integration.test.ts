@@ -94,9 +94,10 @@ describe.skipIf(!testDatabaseUrl)('FIRM_DASHBOARD switch (real Postgres, real Be
     expect(owner.status).toBe(200);
     expect((await call(app, null, 'GET', '/api/config')).json()).toEqual({ firmDashboard: false });
     for (const [method, url] of [
-      ['GET', '/api/app/listings'],
-      ['GET', '/api/app/options'],
       ['GET', '/api/app/saved-searches'],
+      ['GET', '/api/app/team'],
+      ['GET', '/api/app/usage'],
+      ['POST', '/api/app/listings/1/notes'],
       ['GET', '/api/admin/firms'],
       ['POST', '/api/admin/firms'],
       ['POST', '/api/admin/firms/1/invitations'],
@@ -109,6 +110,11 @@ describe.skipIf(!testDatabaseUrl)('FIRM_DASHBOARD switch (real Postgres, real Be
     expect((await call(app, owner.cookie, 'GET', '/api/app/me')).json()).toMatchObject({
       role: 'owner',
     });
+    // The owner keeps the listing browser (search, options, detail) with the switch off.
+    expect((await call(app, owner.cookie, 'GET', '/api/app/options')).statusCode).toBe(200);
+    const search = await call(app, owner.cookie, 'GET', '/api/app/listings?page=1&pageSize=5');
+    expect(search.statusCode, search.body).toBe(200);
+    expect((await call(app, owner.cookie, 'GET', '/api/app/listings/999999')).statusCode).toBe(404);
     expect((await call(app, owner.cookie, 'GET', '/api/admin/stats?days=14')).statusCode).toBe(200);
     expect((await call(app, owner.cookie, 'GET', '/api/admin/settings')).statusCode).toBe(200);
     // The second admin signs in exactly like the first.
@@ -130,6 +136,7 @@ describe.skipIf(!testDatabaseUrl)('FIRM_DASHBOARD switch (real Postgres, real Be
     expect(refused.status).toBe(403);
     expect(refused.body).toContain('firm_dashboard_off');
     expect((await call(off, before.cookie, 'GET', '/api/app/me')).statusCode).toBe(403);
+    expect((await call(off, before.cookie, 'GET', '/api/app/listings')).statusCode).toBe(403);
     await off.close();
   });
 

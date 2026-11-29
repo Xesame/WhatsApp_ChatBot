@@ -18,10 +18,10 @@ const NAV: NavItem[] = [
   { to: '/settings', label: 'Settings', count: 'none' },
 ];
 
-/** Pages that belong to the firm side: the Firms page and the dashboard's listing search. */
-const FIRM_ONLY = new Set(['/firms', '/app']);
+/** Pages that belong to the firm side: only the Firms page. Listings stays (the owner's browser). */
+const FIRM_ONLY = new Set(['/firms']);
 
-/** With FIRM_DASHBOARD off, the firm pages are not in the menu. */
+/** With FIRM_DASHBOARD off, the Firms page is not in the menu. */
 export function consoleNav(firmDashboard: boolean): NavItem[] {
   return firmDashboard ? NAV : NAV.filter((item) => !FIRM_ONLY.has(item.to));
 }

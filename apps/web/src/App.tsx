@@ -21,8 +21,9 @@ import { ErrorNote, Loading } from './ui.tsx';
 
 // Two apps in one: the firm dashboard under /app (Arabic or English) and the
 // owner's admin console at / (English). Firm users never see the console.
-// With FIRM_DASHBOARD=off (the default) the firm dashboard and the Firms page are
-// not routed at all: /app and /firms fall through to the console. The code stays.
+// With FIRM_DASHBOARD=off (the default) the firm-only pages (Firms, saved searches,
+// team) are not routed: they fall through to the console. The listing search and
+// listing pages under /app stay, as the owner's Listings browser. The code stays.
 export function App() {
   const config = useConfig();
   if (config.isPending)
@@ -43,14 +44,12 @@ export function App() {
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/set-password" element={<SetPassword />} />
-        {firmDashboard && (
-          <Route path="/app" element={<DashboardShell />}>
-            <Route index element={<Search />} />
-            <Route path="listings/:id" element={<Listing />} />
-            <Route path="saved" element={<Saved />} />
-            <Route path="team" element={<Team />} />
-          </Route>
-        )}
+        <Route path="/app" element={<DashboardShell />}>
+          <Route index element={<Search />} />
+          <Route path="listings/:id" element={<Listing />} />
+          {firmDashboard && <Route path="saved" element={<Saved />} />}
+          {firmDashboard && <Route path="team" element={<Team />} />}
+        </Route>
         <Route element={<AdminShell />}>
           <Route index element={<Overview />} />
           {firmDashboard && <Route path="firms" element={<Firms />} />}
