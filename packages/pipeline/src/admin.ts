@@ -1,7 +1,11 @@
 import { cities, developers, messages, projects, units, unitSources, type Database } from '@reb/db';
 import { enqueueInTransaction, type PgBoss } from '@reb/queue';
 import { type ExportContext, type PaymentPlan, type Unit } from '@reb/schema';
-import { writePrimaryUnitsCsv, writePrimaryUnitsWorkbook } from '@reb/schema/export';
+import {
+  writePrimaryUnitsCsv,
+  writePrimaryUnitsJson,
+  writePrimaryUnitsWorkbook,
+} from '@reb/schema/export';
 import { currentPlansFor } from './plans.ts';
 import { and, asc, eq, gte, inArray, lt, sql, type SQL } from 'drizzle-orm';
 
@@ -59,7 +63,29 @@ export async function reprocess(
   return rows.length;
 }
 
-/** Loads units (active by default) and writes them in the Primary Units template layout. */
+/**
+ * The export formats. `csv` is the template sheet, `plans-csv` the Payment
+ * plans sheet (CSV has no sheets), `json` every listing with its plans.
+ */
+export const EXPORT_FORMATS = ['xlsx', 'csv', 'plans-csv', 'json'] as const;
+export type ExportFormat = (typeof EXPORT_FORMATS)[number];
+
+/** Content type and file extension of each format, for downloads. */
+export const EXPORT_FILE_TYPES: Record<ExportFormat, { contentType: string; extension: string }> = {
+  xlsx: {
+    contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    extension: 'xlsx',
+  },
+  csv: { contentType: 'text/csv; charset=utf-8', extension: 'csv' },
+  'plans-csv': { contentType: 'text/csv; charset=utf-8', extension: 'csv' },
+  json: { contentType: 'application/json; charset=utf-8', extension: 'json' },
+};
+
+/**
+ * Loads units (active by default) and writes them in the Primary Units
+ * template layout, English only (see @reb/schema english.ts). Every format
+ * is made from the same rows, so Excel, CSV and JSON always agree.
+ */
 export async function exportUnits(
   database: Database,
   options: {
@@ -68,7 +94,7 @@ export async function exportUnits(
     includeInactive?: boolean;
     /** Exactly these units, in this order (a firm's search results). */
     unitIds?: number[];
-    format?: 'xlsx' | 'csv';
+    format?: ExportFormat;
   },
 ): Promise<{ file: Buffer; count: number }> {
   const { db } = database;
@@ -115,13 +141,18 @@ export async function exportUnits(
     rows.sort((a, b) => (position.get(a.id) ?? 0) - (position.get(b.id) ?? 0));
   }
   const list = rows as unknown as Unit[];
-  if (options.format === 'csv') {
-    return { file: writePrimaryUnitsCsv(list, ctx), count: rows.length };
-  }
   const plans = await plansByIndex(
     database,
     rows.map((row) => row.id),
   );
-  const file = await writePrimaryUnitsWorkbook(list, ctx, plans);
+  const format = options.format ?? 'xlsx';
+  const file =
+    format === 'csv'
+      ? writePrimaryUnitsCsv(list, ctx, plans, 'units')
+      : format === 'plans-csv'
+        ? writePrimaryUnitsCsv(list, ctx, plans, 'plans')
+        : format === 'json'
+          ? writePrimaryUnitsJson(list, ctx, plans)
+          : await writePrimaryUnitsWorkbook(list, ctx, plans);
   return { file, count: rows.length };
 }

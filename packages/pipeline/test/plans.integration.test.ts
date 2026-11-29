@@ -1,8 +1,8 @@
-import { messages, projects, unitPaymentPlans, units, waGroups } from '@reb/db';
+import { cities, messages, projects, unitPaymentPlans, units, waGroups } from '@reb/db';
 import { createTestDatabase, testDatabaseUrl, type TestDatabase } from '@reb/db/testing';
 import { seed } from '@reb/db/seed-runner';
 import { DEFAULT_TOLERANCES } from '@reb/dedup';
-import type { PaymentPlan, Unit } from '@reb/schema';
+import { hasArabic, type PaymentPlan, type Unit } from '@reb/schema';
 import { asc, eq } from 'drizzle-orm';
 import ExcelJS from 'exceljs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -347,5 +347,55 @@ describe.skipIf(!testDatabaseUrl)('payment plans (real Postgres)', () => {
     expect(sheet?.rowCount).toBe(3);
     expect(sheet?.getRow(2).getCell(1).value).toBe(2);
     expect(sheet?.getRow(3).getCell(6).value).toBe(20);
+  });
+
+  it('exports English only in Excel, both CSV files and JSON, all with the same rows', async () => {
+    // A city created in Review from an Arabic written name: its "English" name is Arabic.
+    const [capital] = await testDb.database.db
+      .insert(cities)
+      .values({ nameEn: 'العاصمة', nameAr: 'العاصمة' })
+      .returning({ id: cities.id });
+    await apply(await post('2026-11-01T10:00:00Z'), 'listing', [
+      unit({
+        cityId: capital?.id ?? 0,
+        unitCode: 'عمارة ٥',
+        notes: 'تشطيب كامل، Lake view',
+        paymentPlans: [plan({ label: 'خطة ١٠٪', notes: 'بدون فوائد' })],
+      }),
+    ]);
+    const exported = async (format: 'xlsx' | 'csv' | 'plans-csv' | 'json') =>
+      (await exportUnits(testDb.database, { usdToEgp: undefined, format })).file;
+
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load((await exported('xlsx')) as unknown as ArrayBuffer);
+    const cells: string[] = [];
+    for (const sheet of workbook.worksheets) {
+      sheet.eachRow((row) => {
+        row.eachCell((cell) => {
+          cells.push(cell.text);
+        });
+      });
+    }
+    expect(cells.filter(hasArabic)).toEqual([]);
+    const first = workbook.worksheets[0]?.getRow(2);
+    expect(first?.getCell(4).value).toBeNull(); // City: no English name yet
+    expect(first?.getCell(6).value).toBe('Building 5');
+    expect(first?.getCell(26).value).toBe('Lake view. English name missing for City');
+
+    const csv = (await exported('csv')).toString('utf8');
+    const plansCsv = (await exported('plans-csv')).toString('utf8');
+    const json = (await exported('json')).toString('utf8');
+    for (const text of [csv, plansCsv, json]) expect(hasArabic(text)).toBe(false);
+    expect(csv).toContain('Building 5');
+    expect(plansCsv.split('\r\n')[1]).toMatch(/^2,Building 5,Mivida,Apartment,10%,10,/);
+    const body = JSON.parse(json) as { listings: Record<string, unknown>[] };
+    expect(body.listings[0]).toMatchObject({
+      row: 2,
+      project: 'Mivida',
+      city: null,
+      unitCode: 'Building 5',
+      notes: 'Lake view. English name missing for City',
+      paymentPlans: [{ plan: '10%', notes: null, downPaymentPercent: 10 }],
+    });
   });
 });

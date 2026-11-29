@@ -1,95 +1,201 @@
 import ExcelJS from 'exceljs';
-import { TEMPLATE_HEADERS, toTemplateRow, type ExportContext } from './columns.ts';
+import {
+  TEMPLATE_COLUMNS,
+  TEMPLATE_HEADERS,
+  toTemplateRow,
+  type CellValue,
+  type ExportContext,
+} from './columns.ts';
+import { toEnglishCell } from './english.ts';
 import type { PaymentPlan, Unit } from './unit.ts';
 
-/**
- * Writes units as an Excel workbook in the exact Primary Units template
- * layout: the 26 template headers in order, no internal columns.
- */
 /** Sheet name used by the original template file. */
 export const TEMPLATE_SHEET_NAME = 'Primary Units Template';
 
 /** Name of the optional second sheet (only present when a unit has plans). */
 export const PLANS_SHEET_NAME = 'Payment plans';
 
-export const PLANS_SHEET_HEADERS = [
-  'Row',
-  'Unit code',
-  'Project',
-  'Unit type',
-  'Plan',
-  'Down payment %',
-  'Down payment amount',
-  'Installment',
-  'How often',
-  'Years',
-  'Plan price',
-  'Cash',
-  'Notes',
-  'Currency',
+/**
+ * The "Payment plans" sheet: header and JSON field name of each column.
+ * Not a template sheet (the template has one sheet), so it may change.
+ */
+const PLAN_COLUMNS = [
+  { header: 'Row', key: 'row' },
+  { header: 'Unit code', key: 'unitCode' },
+  { header: 'Project', key: 'project' },
+  { header: 'Unit type', key: 'unitType' },
+  { header: 'Plan', key: 'plan' },
+  { header: 'Down payment %', key: 'downPaymentPercent' },
+  { header: 'Down payment amount', key: 'downPaymentAmount' },
+  { header: 'Installment', key: 'installment' },
+  { header: 'How often', key: 'installmentFrequency' },
+  { header: 'Years', key: 'installmentYears' },
+  { header: 'Plan price', key: 'planPrice' },
+  { header: 'Cash', key: 'cash' },
+  { header: 'Notes', key: 'notes' },
+  { header: 'Currency', key: 'currency' },
 ] as const;
+
+export const PLANS_SHEET_HEADERS = PLAN_COLUMNS.map((c) => c.header);
+
+/** Plan columns that repeat the listing's own fields (left out of each JSON plan). */
+const LISTING_KEYS: readonly string[] = ['row', 'unitCode', 'project', 'unitType'];
 
 /** Minor units → whole pounds/dollars, like the prices on the first sheet. */
 const whole = (minor: number | null) => (minor === null ? null : Math.round(minor / 100));
 
+/** Every row of an export, already English only (see english.ts). */
+export interface ExportRows {
+  /** One row per unit, in template order (TEMPLATE_HEADERS). */
+  units: CellValue[][];
+  /** Each unit's building label (JSON only: it is not a template column). */
+  buildings: (string | null)[];
+  /** Payment plan rows (PLANS_SHEET_HEADERS); the first cell is the unit's row number. */
+  plans: CellValue[][];
+}
+
 /**
- * `plans` is keyed by the unit's index in `units`. The first sheet is never
- * changed; the "Payment plans" sheet is added only when some unit has plans.
- * Its "Row" column is the unit's row number on the first sheet.
+ * The single place export rows are made. The Excel, CSV and JSON writers
+ * all start from this, so the three formats always hold the same values.
+ * `plans` is keyed by the unit's index in `units`. A unit's "row number"
+ * is its row on the first sheet (headers are row 1, so the first unit is 2).
+ */
+export function buildExportRows(
+  units: Unit[],
+  ctx: ExportContext,
+  plans?: Map<number, PaymentPlan[]>,
+): ExportRows {
+  const planRows: CellValue[][] = [];
+  units.forEach((unit, index) => {
+    for (const plan of plans?.get(index) ?? []) {
+      planRows.push([
+        index + 2,
+        toEnglishCell(unit.unitCode, 'code').value,
+        unit.projectId === null
+          ? null
+          : toEnglishCell(ctx.projectName(unit.projectId), 'name').value,
+        unit.unitType,
+        toEnglishCell(plan.label, 'text').value,
+        plan.downPaymentPercent,
+        whole(plan.downPaymentAmount),
+        whole(plan.installmentAmount),
+        plan.installmentFrequency,
+        plan.installmentYears,
+        whole(plan.planPrice),
+        plan.cash ? 'Yes' : null,
+        toEnglishCell(plan.notes, 'text').value,
+        plan.currency,
+      ]);
+    }
+  });
+  return {
+    units: units.map((unit) => toTemplateRow(unit, ctx)),
+    buildings: units.map((unit) => toEnglishCell(unit.building, 'code').value),
+    plans: planRows,
+  };
+}
+
+/**
+ * Writes units as an Excel workbook in the exact Primary Units template
+ * layout: the 26 template headers in order, no internal columns. The
+ * "Payment plans" sheet is added only when some unit has plans; the first
+ * sheet is never changed.
  */
 export async function writePrimaryUnitsWorkbook(
   units: Unit[],
   ctx: ExportContext,
   plans?: Map<number, PaymentPlan[]>,
 ): Promise<Buffer> {
+  const rows = buildExportRows(units, ctx, plans);
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet(TEMPLATE_SHEET_NAME);
   sheet.addRow(TEMPLATE_HEADERS);
   sheet.getRow(1).font = { bold: true };
-  for (const unit of units) sheet.addRow(toTemplateRow(unit, ctx));
-  if (plans && [...plans.values()].some((list) => list.length > 0)) {
+  for (const row of rows.units) sheet.addRow(row);
+  if (rows.plans.length > 0) {
     const planSheet = workbook.addWorksheet(PLANS_SHEET_NAME);
     planSheet.addRow([...PLANS_SHEET_HEADERS]);
     planSheet.getRow(1).font = { bold: true };
-    units.forEach((unit, index) => {
-      for (const plan of plans.get(index) ?? []) {
-        planSheet.addRow([
-          index + 2,
-          unit.unitCode,
-          unit.projectId === null ? null : (ctx.projectName(unit.projectId) ?? null),
-          unit.unitType,
-          plan.label,
-          plan.downPaymentPercent,
-          whole(plan.downPaymentAmount),
-          whole(plan.installmentAmount),
-          plan.installmentFrequency,
-          plan.installmentYears,
-          whole(plan.planPrice),
-          plan.cash ? 'Yes' : null,
-          plan.notes,
-          plan.currency,
-        ]);
-      }
-    });
+    for (const row of rows.plans) planSheet.addRow(row);
   }
   return Buffer.from(await workbook.xlsx.writeBuffer());
 }
 
+/** Which sheet a CSV file holds: CSV has no sheets, so each is its own file. */
+export type CsvSheet = 'units' | 'plans';
+
 /**
- * The same rows as CSV: the template headers, UTF-8 with a byte-order mark
- * so Excel shows Arabic correctly, Windows line endings, cells quoted when
- * needed.
+ * One sheet as CSV: UTF-8 with a byte-order mark (so Excel opens it with
+ * the right encoding), Windows line endings, cells quoted when needed.
+ * `units` is the template sheet; `plans` the Payment plans sheet (headers
+ * only when no unit has plans). Two plain files rather than a zip: no new
+ * library, and each opens directly in Excel or any import tool.
  */
-export function writePrimaryUnitsCsv(units: Unit[], ctx: ExportContext): Buffer {
-  const cell = (value: string | number | null) => {
+export function writePrimaryUnitsCsv(
+  units: Unit[],
+  ctx: ExportContext,
+  plans?: Map<number, PaymentPlan[]>,
+  sheet: CsvSheet = 'units',
+): Buffer {
+  const rows = buildExportRows(units, ctx, plans);
+  const cell = (value: CellValue) => {
     if (value === null) return '';
     const text = String(value);
     return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
-  const lines = [TEMPLATE_HEADERS, ...units.map((u) => toTemplateRow(u, ctx))].map((row) =>
-    row.map(cell).join(','),
-  );
+  const table =
+    sheet === 'units' ? [TEMPLATE_HEADERS, ...rows.units] : [PLANS_SHEET_HEADERS, ...rows.plans];
+  const lines = table.map((row) => row.map(cell).join(','));
   return Buffer.from(`\uFEFF${lines.join('\r\n')}\r\n`, 'utf8');
+}
+
+/** Version of the JSON export's shape; goes up when a field is renamed or removed. */
+export const JSON_EXPORT_VERSION = 1;
+
+/**
+ * Every listing with its payment plans as JSON, English only. Shape
+ * (documented in PROJECT.md, chapter 7):
+ *
+ *     { "version": 1, "exportedAt": "...", "usdToEgp": 50 | null, "count": 2,
+ *       "listings": [ { "row": 2, "category": ..., one field per template
+ *         column (TemplateColumn.key), "building": ..., "paymentPlans": [
+ *         { "plan": ..., "downPaymentPercent": ..., "cash": true, ... } ] } ] }
+ *
+ * The values are the same as the Excel cells (prices in whole EGP, plan
+ * amounts in whole pounds or dollars, blanks as null); only "cash" is
+ * true/false instead of "Yes"/blank.
+ */
+export function writePrimaryUnitsJson(
+  units: Unit[],
+  ctx: ExportContext,
+  plans?: Map<number, PaymentPlan[]>,
+  now: Date = new Date(),
+): Buffer {
+  const rows = buildExportRows(units, ctx, plans);
+  const listings = rows.units.map((cells, index) => {
+    const listing: Record<string, unknown> = { row: index + 2 };
+    TEMPLATE_COLUMNS.forEach((column, i) => (listing[column.key] = cells[i] ?? null));
+    listing.building = rows.buildings[index] ?? null;
+    listing.paymentPlans = rows.plans
+      .filter((plan) => plan[0] === index + 2)
+      .map((plan) => {
+        const out: Record<string, unknown> = {};
+        PLAN_COLUMNS.forEach((column, i) => {
+          if (LISTING_KEYS.includes(column.key)) return;
+          out[column.key] = column.key === 'cash' ? plan[i] === 'Yes' : (plan[i] ?? null);
+        });
+        return out;
+      });
+    return listing;
+  });
+  const body = {
+    version: JSON_EXPORT_VERSION,
+    exportedAt: now.toISOString(),
+    usdToEgp: ctx.usdToEgp ?? null,
+    count: listings.length,
+    listings,
+  };
+  return Buffer.from(`${JSON.stringify(body, null, 2)}\n`, 'utf8');
 }
 
 /** Name of the first sheet of a workbook (used by tests). */

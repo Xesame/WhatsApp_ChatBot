@@ -18,8 +18,8 @@ import {
   toTemplateRow,
   type ExportContext,
   type PaymentPlan,
-  type Unit,
 } from '../src/index.ts';
+import { sampleUnit } from './sample-unit.ts';
 
 // The 26 headers listed in the build plan (section 5), in order.
 const PLAN_HEADERS = [
@@ -54,47 +54,6 @@ const PLAN_HEADERS = [
 const TEMPLATE_FILE = fileURLToPath(
   new URL('../template/primary-units-template.xlsx', import.meta.url),
 );
-
-export const sampleUnit = (overrides: Partial<Unit> = {}): Unit => ({
-  category: 'Residential',
-  developerId: 1,
-  projectId: 2,
-  cityId: 3,
-  unitType: 'Apartment',
-  unitCode: null,
-  floor: null,
-  building: null,
-  finishingSpecs: 'Semi-finished',
-  minArea: 120,
-  maxArea: 180,
-  landArea: null,
-  gardenArea: null,
-  outdoorArea: null,
-  minPrice: 650_000_000,
-  maxPrice: 900_000_000,
-  deliveryYear: 2028,
-  maintenance: 8,
-  maintenanceCurrency: '%',
-  cashDiscount: null,
-  cashDiscountCurrency: null,
-  cashDiscountType: null,
-  downPayment: 10,
-  installmentsCount: 32,
-  bedrooms: 3,
-  bathrooms: 2,
-  notes: 'Club access',
-  priceCurrency: 'EGP',
-  downPaymentAmount: null,
-  installmentYears: 8,
-  installmentFrequency: 'quarterly',
-  paymentPlans: [],
-  readyToMove: false,
-  confidence: 0.9,
-  needsReview: false,
-  reviewReasons: [],
-  extras: {},
-  ...overrides,
-});
 
 const ctx: ExportContext = {
   developerName: (id) => ({ 1: 'Emaar Misr' })[id],
@@ -257,7 +216,7 @@ describe('Payment plans sheet', () => {
 });
 
 describe('CSV export', () => {
-  it('has the template headers, a BOM for Excel, Arabic intact and quoted cells', () => {
+  it('has the template headers, a BOM for Excel, no Arabic and quoted cells', () => {
     const csv = writePrimaryUnitsCsv(
       [{ ...sampleUnit(), notes: 'view on the lake, "club" access, قريب من الخدمات' }],
       ctx,
@@ -265,7 +224,7 @@ describe('CSV export', () => {
     expect(csv.startsWith('\uFEFF')).toBe(true);
     const [header, row] = csv.slice(1).split('\r\n');
     expect(header?.split(',')).toEqual(TEMPLATE_HEADERS);
-    expect(row).toContain('"view on the lake, ""club"" access, قريب من الخدمات"');
+    expect(row).toContain('"view on the lake, ""club"" access"');
   });
 });
 

@@ -24,7 +24,14 @@ export {
   type ModelResult,
   type PipelineDeps,
 } from './steps.ts';
-export { exportUnits, reprocess, type ReprocessFilter } from './admin.ts';
+export {
+  EXPORT_FILE_TYPES,
+  EXPORT_FORMATS,
+  exportUnits,
+  reprocess,
+  type ExportFormat,
+  type ReprocessFilter,
+} from './admin.ts';
 export { applyExtraction, markStale, retract, type ApplyInput, type ApplyResult } from './apply.ts';
 export {
   DEFAULT_LOOKUP_MODELS,
