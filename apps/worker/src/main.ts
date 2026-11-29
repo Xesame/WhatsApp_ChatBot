@@ -7,6 +7,7 @@ import {
   queueLookupLater,
   RetryableError,
   runLookup,
+  sweepDuplicates,
   transcribe,
   type PipelineDeps,
 } from '@reb/pipeline';
@@ -16,7 +17,7 @@ import { runService } from '@reb/runtime';
 // The worker runs the pipeline jobs. Logic lives in packages/pipeline; this
 // file only connects queues to it.
 //   preprocess → (transcribe, for files) → classify → extract (with dedup),
-//   plus a daily lifecycle job and name lookups (lookup)
+//   plus daily lifecycle and duplicate-sweep jobs and name lookups (lookup)
 await runService('worker', async ({ config, logger, database }) => {
   const boss = await startQueue(config.DATABASE_URL, {
     supervise: true,
@@ -81,6 +82,23 @@ await runService('worker', async ({ config, logger, database }) => {
     logger.info({ count, days: config.STALE_AFTER_DAYS }, 'Marked units stale');
   });
   await boss.schedule('lifecycle', '17 3 * * *', {}, { tz: 'Africa/Cairo' });
+
+  // Once a day, after lifecycle: merge units that are surely the same offering,
+  // and list possible duplicates for the owner (Possible duplicates page).
+  // Only counts are logged: never unit or sender details.
+  await handle('dedup-sweep', async () => {
+    const result = await sweepDuplicates(database, { tolerances });
+    logger.info(
+      {
+        scanned: result.scanned,
+        merged: result.merged,
+        possible: result.possible,
+        added: result.added,
+      },
+      'Duplicate sweep done',
+    );
+  });
+  await boss.schedule('dedup-sweep', '47 3 * * *', {}, { tz: 'Africa/Cairo' });
 
   // Names from a live web search (Gemini with Google Search, then Groq's
   // browser search): one search per unknown project name. It waits (a
