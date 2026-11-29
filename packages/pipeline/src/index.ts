@@ -25,7 +25,14 @@ export {
   type PipelineDeps,
 } from './steps.ts';
 export { exportUnits, reprocess, type ReprocessFilter } from './admin.ts';
-export { applyExtraction, markStale, retract, type ApplyInput, type ApplyResult } from './apply.ts';
+export {
+  applyExtraction,
+  markStale,
+  retract,
+  UNITS_LOCK,
+  type ApplyInput,
+  type ApplyResult,
+} from './apply.ts';
 export {
   DEFAULT_LOOKUP_MODELS,
   LOOKUP_MAX_ATTEMPTS,

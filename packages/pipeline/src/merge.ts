@@ -16,6 +16,9 @@ import { DESCRIPTIVE_FIELDS, UNITS_LOCK } from './apply.ts';
 
 type UnitRow = typeof units.$inferSelect;
 
+/** Details that say which unit it is: filling one on an approved unit sends it back to Review. */
+const IDENTITY_FIELDS = ['floor', 'building', 'unitCode'] as const;
+
 /** A merge that cannot be done (a unit gone, sold, already merged elsewhere). */
 export class MergeRefused extends Error {
   // The API answers 409 for this name.
@@ -60,8 +63,12 @@ async function isApproved(tx: Db, unit: UnitRow): Promise<boolean> {
  *
  * Waiting for review: when Hassan approved the kept unit, it stays approved
  * (its checked values are the ones kept; the dropped unit only adds history
- * and fills empty details). Otherwise it waits if either of the two waited,
- * with both units' reasons.
+ * and fills empty details), unless the merge gave it a floor, building or
+ * unit code it did not have: those say WHICH unit it is, so it goes back to
+ * Review ("Details added from merged unit N; please check"). Other empty
+ * fields (finishing, delivery year...) are filled silently. A kept unit
+ * Hassan never approved waits if either of the two waited, with both
+ * units' reasons.
  *
  * Idempotent: merging a pair that is already merged does nothing and
  * returns false. Writes a `dedup.merge` audit row with both ids and the reason.
@@ -92,7 +99,10 @@ export async function mergeUnits(
   }
   const keptApproved = await isApproved(tx, keep);
 
-  // Sources: the primary key (unit, message) keeps a message both units had once.
+  // Sources: the key of unit_sources is (unit, message), with one role. A
+  // message both units had is kept once, with the KEPT unit's role (say
+  // `listing`, when the dropped unit had it only as a `price_update`):
+  // "on conflict do nothing" keeps the existing row.
   await tx.execute(sql`
     insert into unit_sources (unit_id, message_id, role, created_at)
     select ${keepId}, message_id, role, created_at from unit_sources where unit_id = ${dropId}
@@ -145,13 +155,22 @@ export async function mergeUnits(
   for (const field of [...DESCRIPTIVE_FIELDS, 'unitCode'] as const) {
     if (keep[field] === null && drop[field] !== null) fill[field] = drop[field];
   }
-  const waits = !keptApproved && (keep.needsReview || drop.needsReview);
-  const reasons = [
-    ...new Set([
-      ...(keep.needsReview ? keep.reviewReasons : []),
-      ...(drop.needsReview ? drop.reviewReasons : []),
-    ]),
-  ];
+  const identityFilled = IDENTITY_FIELDS.some((field) => field in fill);
+  const recheck = keptApproved && identityFilled;
+  const waits = recheck || (!keptApproved && (keep.needsReview || drop.needsReview));
+  const reasons = recheck
+    ? [
+        ...new Set([
+          ...keep.reviewReasons,
+          `Details added from merged unit ${dropId}; please check`,
+        ]),
+      ]
+    : [
+        ...new Set([
+          ...(keep.needsReview ? keep.reviewReasons : []),
+          ...(drop.needsReview ? drop.reviewReasons : []),
+        ]),
+      ];
   await tx
     .update(units)
     .set({

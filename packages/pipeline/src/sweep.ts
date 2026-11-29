@@ -1,7 +1,8 @@
 import { duplicateCandidates, type Database, type Db } from '@reb/db';
 import {
-  compareUnits,
   findDuplicates,
+  mayAutoMerge,
+  pairKey,
   planMerges,
   type PlannedMerge,
   type SweepUnit,
@@ -44,7 +45,11 @@ export interface SweepResult {
 }
 
 /** Units the sweep compares, with what it needs beyond the unit's own fields. */
-async function loadUnits(db: Db, ids?: readonly number[]): Promise<SweepUnit[]> {
+async function loadUnits(
+  db: Db,
+  ids?: readonly number[],
+  statuses: readonly string[] = ['active', 'stale'],
+): Promise<SweepUnit[]> {
   const only: SQL = ids
     ? sql`and u.id in (${sql.join(
         ids.map((id) => sql`${id}`),
@@ -77,7 +82,10 @@ async function loadUnits(db: Db, ids?: readonly number[]): Promise<SweepUnit[]> 
         where r.unit_id = u.id and r.action = 'approve')) as approved,
       array(select s.message_id from unit_sources s where s.unit_id = u.id) as message_ids
     from units u
-    where u.status in ('active', 'stale') ${only}
+    where u.status in (${sql.join(
+      statuses.map((status) => sql`${status}`),
+      sql`, `,
+    )}) ${only}
     order by u.id`);
   const num = (v: string | null) => (v === null ? null : Number(v));
   return rows.rows.map((r) => ({
@@ -101,6 +109,21 @@ async function loadUnits(db: Db, ids?: readonly number[]): Promise<SweepUnit[]> 
   }));
 }
 
+/** Pairs Hassan marked "Not duplicates" (`pairKey`), optionally only those touching `ids`. */
+async function dismissedPairs(db: Db, ids?: readonly number[]): Promise<Set<string>> {
+  const list = ids
+    ? sql.join(
+        ids.map((id) => sql`${id}`),
+        sql`, `,
+      )
+    : null;
+  const rows = await db.execute<{ low: string; high: string }>(sql`
+    select unit_low_id as low, unit_high_id as high from duplicate_candidates
+    where status = 'dismissed'
+    ${list ? sql`and (unit_low_id in (${list}) or unit_high_id in (${list}))` : sql``}`);
+  return new Set(rows.rows.map((r) => pairKey(Number(r.low), Number(r.high))));
+}
+
 export async function sweepDuplicates(
   database: Database,
   options: { tolerances: Tolerances; dryRun?: boolean },
@@ -108,7 +131,10 @@ export async function sweepDuplicates(
   const { tolerances } = options;
   const before = await loadUnits(database.db);
   const firstPairs = findDuplicates(before, tolerances);
-  const planned = planMerges(before, firstPairs, tolerances);
+  const planned = planMerges(before, firstPairs, {
+    tolerances,
+    dismissed: await dismissedPairs(database.db),
+  });
   const sure = firstPairs.filter((p) => p.verdict === 'sure').length;
 
   if (options.dryRun) {
@@ -130,18 +156,29 @@ export async function sweepDuplicates(
   }
 
   const merges: PlannedMerge[] = [];
+  // Per kept unit: the units already merged into it in this run.
+  const mergedInto = new Map<number, number[]>();
   for (const merge of planned) {
+    const earlier = mergedInto.get(merge.keepId) ?? [];
     const done = await database.transaction(async (tx) => {
-      // Check again under the lock: a unit may have changed since it was loaded.
+      // Check again under the lock, against the kept unit as it is NOW
+      // (earlier merges of the group may have filled details or moved its
+      // price) and against every unit already merged into it: each pair
+      // must still be sure and never dismissed. Otherwise the pair is left
+      // for Hassan (listed below as a possible duplicate).
       await tx.execute(UNITS_LOCK);
       const now = await loadUnits(tx, [merge.keepId, merge.dropId]);
       const keep = now.find((u) => u.id === merge.keepId);
       const drop = now.find((u) => u.id === merge.dropId);
       if (!keep || !drop) return false;
-      // In a group (A = B = C) the kept unit may be "sure" only through
-      // another member; what must still hold is that nothing now says they
-      // are different units (planMerges checked the same when planning).
-      if (compareUnits(keep, drop, tolerances) === null) return false;
+      // Units merged earlier keep their own fields; their messages now
+      // belong to the kept unit, whose own list covers the sibling rule.
+      const folded = (earlier.length > 0 ? await loadUnits(tx, earlier, ['merged']) : []).map(
+        (u) => ({ ...u, status: 'active', messageIds: [] }),
+      );
+      const dismissed = await dismissedPairs(tx, [drop.id]);
+      const check = { tolerances, dismissed };
+      if (![keep, ...folded].every((other) => mayAutoMerge(other, drop, check))) return false;
       try {
         return await mergeUnits(tx, keep.id, drop.id, merge.reason, { automatic: true });
       } catch (error) {
@@ -149,7 +186,10 @@ export async function sweepDuplicates(
         throw error;
       }
     });
-    if (done) merges.push(merge);
+    if (done) {
+      merges.push(merge);
+      mergedInto.set(merge.keepId, [...earlier, merge.dropId]);
+    }
   }
 
   const after = await loadUnits(database.db);

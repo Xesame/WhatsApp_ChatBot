@@ -332,6 +332,30 @@ describe.skipIf(!testDatabaseUrl)('merging duplicate units (real Postgres)', () 
     });
   });
 
+  it('sends an approved unit back to Review when the merge gives it a floor, building or code', async () => {
+    const a = await slipped('2026-10-20T10:00:00Z');
+    const b = await slipped('2026-10-21T10:00:00Z', {
+      floor: '4',
+      finishingSpecs: 'Semi-finished',
+    });
+    await testDb.database.db.insert(reviewCorrections).values({ unitId: a.id, action: 'approve' });
+    await merge(a.id, b.id);
+    expect(await unitRow(a.id)).toMatchObject({
+      floor: '4',
+      finishingSpecs: 'Semi-finished',
+      needsReview: true,
+      reviewReasons: [`Details added from merged unit ${b.id}; please check`],
+    });
+  });
+
+  it('fills other empty details of an approved unit silently', async () => {
+    const a = await slipped('2026-10-20T10:00:00Z');
+    const b = await slipped('2026-10-21T10:00:00Z', { deliveryYear: 2028 });
+    await testDb.database.db.insert(reviewCorrections).values({ unitId: a.id, action: 'approve' });
+    await merge(a.id, b.id);
+    expect(await unitRow(a.id)).toMatchObject({ deliveryYear: 2028, needsReview: false });
+  });
+
   it('keeps plans a message gave both units only once', async () => {
     const m = await post('2026-10-20T10:00:00Z');
     const [a, b] = (
@@ -382,6 +406,50 @@ describe.skipIf(!testDatabaseUrl)('merging duplicate units (real Postgres)', () 
         .where(eq(duplicateCandidates.id, rows[0]?.id ?? 0));
       expect(await sweep()).toMatchObject({ added: 0 });
       expect((await candidates()).map((r) => r.status)).toEqual(['dismissed']);
+    });
+
+    it('never merges a dismissed pair, even once it becomes sure', async () => {
+      const a = await slipped('2026-10-20T10:00:00Z');
+      const b = await slipped('2026-10-21T10:00:00Z', { minPrice: null, maxPrice: null });
+      await sweep();
+      await testDb.database.db.update(duplicateCandidates).set({ status: 'dismissed' });
+      // Later the price of b becomes known and equal: the pair is now "sure".
+      await testDb.database.db
+        .update(units)
+        .set({ minPrice: 950_000_000, maxPrice: 950_000_000 })
+        .where(eq(units.id, b.id));
+      expect(await sweep()).toMatchObject({ merged: 0, added: 0 });
+      expect((await unitRow(a.id)).status).toBe('active');
+      expect((await unitRow(b.id)).status).toBe('active');
+      expect((await candidates()).map((r) => r.status)).toEqual(['dismissed']);
+    });
+
+    it('a dismissed pair keeps a chain apart (A = C, C = B, A and B dismissed)', async () => {
+      const a = await slipped('2026-10-20T10:00:00Z');
+      const b = await slipped('2026-10-21T10:00:00Z');
+      const c = await slipped('2026-10-22T10:00:00Z');
+      await testDb.database.db
+        .insert(duplicateCandidates)
+        .values({ unitLowId: a.id, unitHighId: b.id, status: 'dismissed', reason: 'x' });
+      expect(await sweep()).toMatchObject({ merged: 1 });
+      expect((await unitRow(c.id)).mergedIntoId).toBe(a.id);
+      expect((await unitRow(b.id)).status).toBe('active');
+    });
+
+    it('merges a chain only where every pair is sure, and lists the rest', async () => {
+      const m = (area: number, million: number) => ({
+        minArea: area,
+        maxArea: area,
+        minPrice: Math.round(million * 100_000_000),
+        maxPrice: Math.round(million * 100_000_000),
+      });
+      const a = await slipped('2026-10-20T10:00:00Z', m(100, 5));
+      const b = await slipped('2026-10-21T10:00:00Z', m(104, 5.4));
+      const c = await slipped('2026-10-22T10:00:00Z', m(108, 5.9));
+      const result = await sweep();
+      expect(result.merges.map((x) => [x.keepId, x.dropId])).toEqual([[a.id, b.id]]);
+      expect((await unitRow(c.id)).status).toBe('active');
+      expect((await candidates()).map((r) => [r.unitLowId, r.unitHighId])).toEqual([[a.id, c.id]]);
     });
 
     it('never pairs two units from the same message', async () => {
