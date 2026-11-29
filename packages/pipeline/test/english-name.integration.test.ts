@@ -9,6 +9,7 @@ import { fakeModel } from './fake-model.ts';
 import {
   DEFAULT_LOOKUP_MODELS,
   englishNameFor,
+  entitiesWithoutEnglish,
   englishNameNeeded,
   englishNameSearchAvailable,
   queueEnglishNameLater,
@@ -171,6 +172,12 @@ describe.skipIf(!testDatabaseUrl)('English names (real Postgres and pg-boss, fak
     expect(model.bodies).toEqual([]);
     await queueEnglishNameLater(boss, { kind: 'city', name: CAPITAL }, 0);
     expect(await jobs()).toEqual([{ kind: 'city', name: CAPITAL, attempt: 1 }]);
+  });
+
+  it('finds an entity whose English name has only Arabic Extended-B letters', async () => {
+    const db = testDb.database.db;
+    await db.insert(cities).values({ nameEn: '\u0870\u0871', nameAr: 'x' });
+    expect((await entitiesWithoutEnglish(db)).map((e) => e.nameEn)).toContain('\u0870\u0871');
   });
 
   it('--queue-missing queues every entity without an English name, and no other', async () => {

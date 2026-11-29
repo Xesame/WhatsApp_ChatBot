@@ -185,7 +185,8 @@ export async function entitiesWithoutEnglish(
  * The Arabic blocks as a Postgres regular expression (the same ranges as
  * `hasArabic` in @reb/schema), so the database can find the rows.
  */
-const ARABIC_PATTERN = '[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-ﻼ]';
+const ARABIC_PATTERN =
+  '[\u0600-\u06FF\u0750-\u077F\u0870-\u089F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFC]';
 
 /**
  * `english-names --queue-missing`: queues a search for every entity whose
