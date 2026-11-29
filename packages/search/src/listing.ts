@@ -14,7 +14,7 @@ import {
 import { scrubPersonalData } from '@reb/llm';
 import { monthlyEquivalent } from '@reb/normalize';
 import type { PaymentPlan } from '@reb/schema';
-import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, notInArray, sql } from 'drizzle-orm';
 import { VISIBLE_STATUSES } from './filters.ts';
 import type { Names } from './search.ts';
 
@@ -212,7 +212,7 @@ export async function visibleMedia(
       and(
         eq(mediaFiles.id, mediaId),
         eq(mediaFiles.status, 'downloaded'),
-        ne(units.status, 'withdrawn'),
+        notInArray(units.status, ['withdrawn', 'merged']),
       ),
     )
     .limit(1);

@@ -150,6 +150,8 @@ describe.skipIf(!testDatabaseUrl)('listing search (real Postgres)', () => {
       maxPrice: 520_000_000,
     });
     await unit('withdrawn', { status: 'withdrawn', bedrooms: 2, minPrice: 1, maxPrice: 1 });
+    // Folded into another unit by the duplicate sweep: never shown.
+    await unit('merged', { status: 'merged', bedrooms: 2, minPrice: 2, maxPrice: 2 });
 
     // mid dropped in price: 9.5M then 8M
     await db.insert(unitPrices).values([
@@ -295,11 +297,13 @@ describe.skipIf(!testDatabaseUrl)('listing search (real Postgres)', () => {
     await testDb.drop();
   });
 
-  it('shows active listings by default, never withdrawn ones', async () => {
+  it('shows active listings by default, never withdrawn or merged ones', async () => {
     expect(sorted(await search({}))).toEqual(named('cheap', 'mid', 'usd', 'madinaty'));
     expect(sorted(await search({ statuses: ['active', 'sold'] }))).toEqual(
       named('cheap', 'mid', 'usd', 'madinaty', 'sold'),
     );
+    // Every status a firm can ask for: still no merged unit.
+    expect(await search({ statuses: ['active', 'stale', 'sold'] })).not.toContain(id.merged);
   });
 
   it('filters by project, type, bedrooms and area (ranges overlap)', async () => {
@@ -505,6 +509,7 @@ describe.skipIf(!testDatabaseUrl)('listing search (real Postgres)', () => {
     expect(detail?.prices.map((p) => p.minPrice)).toEqual([800_000_000, 950_000_000]);
     expect(detail?.unit).not.toHaveProperty('reviewReasons');
     expect(await listingDetail(testDb.database.db, id.withdrawn ?? 0)).toBeNull();
+    expect(await listingDetail(testDb.database.db, id.merged ?? 0)).toBeNull();
   });
 
   it('serves a file only when it belongs to a listing firms can see', async () => {

@@ -21,6 +21,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   applyExtraction,
   currentPlans,
+  exportUnits,
   mergeUnits,
   MergeRefused,
   sweepDuplicates,
@@ -355,6 +356,9 @@ describe.skipIf(!testDatabaseUrl)('merging duplicate units (real Postgres)', () 
       expect((await unitRow(c.id)).mergedIntoId).toBe(a.id);
       const [entry] = await testDb.database.db.select().from(auditLog);
       expect(entry?.details).toMatchObject({ automatic: true });
+      // Merged units are never exported, not even with every status.
+      const all = { usdToEgp: 50, includeInactive: true, format: 'csv' as const };
+      expect((await exportUnits(testDb.database, all)).count).toBe(1);
       // Again: nothing left to do.
       expect(await sweep()).toMatchObject({ scanned: 1, merged: 0 });
     });
