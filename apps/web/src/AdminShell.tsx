@@ -9,6 +9,7 @@ import { Button, cx, ErrorNote, Loading, Wordmark } from './ui.tsx';
 const NAV = [
   { to: '/', label: 'Overview', count: 'none' },
   { to: '/review', label: 'Review', count: 'review' },
+  { to: '/duplicates', label: 'Possible duplicates', count: 'duplicates' },
   { to: '/names', label: 'Places & names', count: 'none' },
   { to: '/groups', label: 'Groups', count: 'none' },
   { to: '/whatsapp', label: 'WhatsApp', count: 'none' },
@@ -28,7 +29,7 @@ export function AdminShell() {
   const [open, setOpen] = useState(false);
   useDocumentLanguage('en');
 
-  // The two counts reuse the queries the Overview and Failed jobs pages already run
+  // The counts reuse the queries the Overview and Failed jobs pages already run
   // (same keys), so there is no extra request when those pages are open.
   const isOwner = me.data?.role === 'owner';
   const stats = useQuery({
@@ -89,6 +90,7 @@ export function AdminShell() {
   const counts = {
     none: 0,
     review: stats.data?.needsReview ?? 0,
+    duplicates: stats.data?.duplicatesPending ?? 0,
     jobs: jobs.data?.length ?? 0,
   };
 

@@ -27,6 +27,8 @@ export interface MergeOptions {
   userId?: string | null;
   /** True when the daily sweep merged it without asking (shown under "Merged automatically"). */
   automatic?: boolean;
+  /** For the audit row, when a person merged from the console. */
+  ipAddress?: string | null;
 }
 
 /** True when Hassan approved the unit in Review and it has not been flagged since. */
@@ -176,6 +178,7 @@ export async function mergeUnits(
     action: 'dedup.merge',
     target: `unit:${keepId}`,
     details: { keepId, dropId, reason, automatic: options.automatic ?? false },
+    ipAddress: options.ipAddress ?? null,
   });
   return true;
 }

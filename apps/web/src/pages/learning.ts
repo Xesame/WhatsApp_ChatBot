@@ -216,8 +216,16 @@ export function siblingsMessage(changed: number | undefined): string | null {
 }
 
 /** A short label for a unit that is not waiting for review (empty when it is). */
-export function unitStateLabel(unit: { needsReview: boolean; status: string }): string | null {
+export function unitStateLabel(unit: {
+  needsReview: boolean;
+  status: string;
+  mergedIntoId?: unknown;
+}): string | null {
   if (unit.status === 'withdrawn') return 'Withdrawn (not a listing)';
+  if (unit.status === 'merged')
+    return typeof unit.mergedIntoId === 'number'
+      ? `Merged into unit ${unit.mergedIntoId}`
+      : 'Merged into another unit';
   if (!unit.needsReview && (unit.status === 'active' || unit.status === 'stale'))
     return 'Already checked';
   return null;

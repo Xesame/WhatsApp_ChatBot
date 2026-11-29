@@ -8,6 +8,7 @@ const STEP: Record<string, string> = {
   classify: 'Is it a listing?',
   extract: 'Read listing details',
   lifecycle: 'Mark stale units',
+  'dedup-sweep': 'Find duplicate units',
 };
 
 export function Jobs() {

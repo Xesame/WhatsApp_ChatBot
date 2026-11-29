@@ -5,6 +5,7 @@ import { Saved } from './firm/Saved.tsx';
 import { Search } from './firm/Search.tsx';
 import { DashboardShell } from './firm/Shell.tsx';
 import { Team } from './firm/Team.tsx';
+import { DuplicatesPage } from './pages/Duplicates.tsx';
 import { Entities } from './pages/Entities.tsx';
 import { Firms } from './pages/Firms.tsx';
 import { Groups } from './pages/Groups.tsx';
@@ -37,6 +38,7 @@ export function App() {
           <Route path="whatsapp" element={<WhatsApp />} />
           <Route path="groups" element={<Groups />} />
           <Route path="review" element={<Review />} />
+          <Route path="duplicates" element={<DuplicatesPage />} />
           <Route path="names" element={<Entities />} />
           <Route path="jobs" element={<Jobs />} />
           <Route path="test-message" element={<TestMessagePage />} />

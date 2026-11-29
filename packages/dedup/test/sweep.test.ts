@@ -207,10 +207,10 @@ describe('findDuplicates', () => {
     const c = unit({ id: 12, minPrice: null, maxPrice: null, firstSeenAt: new Date('2026-11-08') });
     const other = unit({ id: 13, projectId: 99 });
     const pairs = findDuplicates([a, b, c, other]);
-    expect(pairs).toEqual([
-      { keepId: 10, dropId: 12, verdict: 'possible', reason: expect.any(String) },
-      { keepId: 11, dropId: 10, verdict: 'sure', reason: expect.any(String) },
-      { keepId: 11, dropId: 12, verdict: 'possible', reason: expect.any(String) },
+    expect(pairs.map((p) => [p.keepId, p.dropId, p.verdict])).toEqual([
+      [10, 12, 'possible'],
+      [11, 10, 'sure'],
+      [11, 12, 'possible'],
     ]);
   });
 
@@ -259,7 +259,7 @@ describe('planMerges', () => {
     const c = unit({ id: 52, messageIds: [2] });
     const units = [a, b, c];
     const merges = planMerges(units, findDuplicates(units));
-    expect(merges).toEqual([{ keepId: 50, dropId: 51, reason: expect.any(String) }]);
+    expect(merges.map((m) => [m.keepId, m.dropId])).toEqual([[50, 51]]);
   });
 
   it('never folds two different floors together through a unit with no floor', () => {

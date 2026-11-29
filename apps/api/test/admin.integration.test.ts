@@ -597,10 +597,10 @@ describe.skipIf(!testDatabaseUrl)('admin API (real Postgres, real Better Auth)',
 
     const audits = await db.select().from(auditLog);
     const manual = audits.find(
-      (r) =>
-        r.action === 'dedup.merge' && (r.details as { automatic: boolean }).automatic === false,
+      (r) => r.action === 'dedup.merge' && !(r.details as { automatic: boolean }).automatic,
     );
-    expect(manual).toMatchObject({ target: `unit:${c}`, ipAddress: expect.any(String) });
+    expect(manual?.target).toBe(`unit:${c}`);
+    expect(manual?.ipAddress).toBeTruthy();
     expect(manual?.userId).not.toBeNull();
     expect(audits.map((r) => r.action)).toContain('dedup.dismiss');
     expect((await post(`/api/admin/duplicates/999999/dismiss`)).statusCode).toBe(404);

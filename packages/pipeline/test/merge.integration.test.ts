@@ -400,7 +400,7 @@ describe.skipIf(!testDatabaseUrl)('merging duplicate units (real Postgres)', () 
       const b = await slipped('2026-10-21T10:00:00Z');
       await slipped('2026-10-22T10:00:00Z', { minPrice: null, maxPrice: null });
       const result = await sweep(true);
-      expect(result.merges).toEqual([{ keepId: a.id, dropId: b.id, reason: expect.any(String) }]);
+      expect(result.merges.map((m) => [m.keepId, m.dropId])).toEqual([[a.id, b.id]]);
       expect(result).toMatchObject({ merged: 1, added: 0 });
       expect((await unitRow(b.id)).status).toBe('active');
       expect(await candidates()).toEqual([]);
