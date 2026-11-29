@@ -89,11 +89,16 @@ describe.skipIf(!testDatabaseUrl)(
         logger: createLogger('api', 'silent'),
         database: testDb.database,
         admin: {
-          auth: createAuth(db, { secret: 'z'.repeat(32), baseUrl: PUBLIC_URL }),
+          auth: createAuth(db, {
+            secret: 'z'.repeat(32),
+            baseUrl: PUBLIC_URL,
+            firmDashboard: true,
+          }),
           boss: {} as PgBoss,
           mediaDir,
           publicUrl: PUBLIC_URL,
           usdEgpRateFallback: 50,
+          firmDashboard: true,
         },
       });
       await app.ready();

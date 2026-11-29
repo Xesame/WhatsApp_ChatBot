@@ -28,6 +28,31 @@ export async function setPassword(db: Db, userId: string, password: string): Pro
   }
 }
 
+/**
+ * What `create-owner` would do for this e-mail: make the very first owner,
+ * reset the password of an existing owner-level account, or add *another*
+ * owner next to existing ones. The command asks for `--another` in the last
+ * case, so an owner is never added by a typo in the e-mail. An e-mail that already
+ * belongs to a non-owner (a firm user) is never promoted: 'firm_user', and
+ * `upsertOwner` refuses it.
+ */
+export type OwnerPlan = 'first' | 'reset' | 'another' | 'firm_user';
+
+export async function ownerPlan(db: Db, emailInput: string): Promise<OwnerPlan> {
+  const email = emailInput.trim().toLowerCase();
+  const [existing] = await db
+    .select({ role: users.role })
+    .from(users)
+    .where(eq(users.email, email));
+  if (existing) return existing.role === 'owner' ? 'reset' : 'firm_user';
+  const [owner] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.role, 'owner'))
+    .limit(1);
+  return owner ? 'another' : 'first';
+}
+
 export async function upsertOwner(
   db: Db,
   input: { name: string; email: string; password: string },
@@ -36,7 +61,13 @@ export async function upsertOwner(
   const email = input.email.trim().toLowerCase();
   const hash = await hashPassword(input.password);
   return db.transaction(async (tx) => {
-    const [existing] = await tx.select({ id: users.id }).from(users).where(eq(users.email, email));
+    const [existing] = await tx
+      .select({ id: users.id, role: users.role })
+      .from(users)
+      .where(eq(users.email, email));
+    if (existing && existing.role !== 'owner') {
+      throw new Error(`${email} belongs to a firm user; not changed`);
+    }
     if (existing) {
       await tx
         .update(users)
