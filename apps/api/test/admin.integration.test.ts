@@ -590,9 +590,36 @@ describe.skipIf(!testDatabaseUrl)('admin API (real Postgres, real Better Auth)',
     });
     expect(missing.statusCode).toBe(404);
 
+    // An uploaded Excel sheet (any bytes here; the worker is not running).
+    const upload = (payload: object, headers: Record<string, string> = as(cookie)) =>
+      app.inject({ method: 'POST', url: '/api/admin/test-messages/file', headers, payload });
+    const sheet = {
+      fileName: 'prices.xlsx',
+      data: Buffer.from('sheet bytes').toString('base64'),
+      caption: 'New prices',
+    };
+    expect((await upload(sheet, {})).statusCode).toBe(401);
+    const uploaded = await upload(sheet);
+    expect(uploaded.statusCode).toBe(201);
+    expect(uploaded.json()).toMatchObject({ again: false });
+    const wrong = await upload({ ...sheet, fileName: 'notes.docx' });
+    expect(wrong.statusCode).toBe(400);
+    expect(wrong.json<{ error: string }>().error).toMatch(/Only pictures/);
+    // Bigger than the app-wide 1 MB limit is fine on this route.
+    const big = await upload({
+      ...sheet,
+      caption: 'big',
+      data: Buffer.alloc(2 * 1024 * 1024, 1).toString('base64'),
+    });
+    expect(big.statusCode).toBe(201);
+
     const logged = await testDb.database.db.select().from(auditLog);
     expect(logged.map((r) => r.action)).toEqual(
-      expect.arrayContaining(['test_message.paste', 'test_message.read_again']),
+      expect.arrayContaining([
+        'test_message.paste',
+        'test_message.read_again',
+        'test_message.file',
+      ]),
     );
   });
 

@@ -13,7 +13,9 @@ import {
   MAX_DELETE,
   mergeDuplicate,
   mergeEntities,
+  pasteTestFile,
   pasteTestMessage,
+  testFileSchema,
   pendingDuplicates,
   readTestMessageAgain,
   recentAutoMerges,
@@ -563,6 +565,28 @@ export const adminRoutes: FastifyPluginCallback<AdminOptions & { database: Datab
     async (request, reply) => {
       const result = await pasteTestMessage(database, options.boss, request.body);
       await log(request, 'test_message.paste', `message:${result.messageId}`, {
+        posterType: request.body.posterType,
+        again: result.again,
+      });
+      return reply.code(201).send(result);
+    },
+  );
+
+  api.post(
+    '/test-messages/file',
+    {
+      // A 20 MB file arrives as about 27 MB of base64 (the app-wide limit is 1 MB).
+      bodyLimit: 30 * 1024 * 1024,
+      schema: {
+        tags: ['Operations'],
+        summary:
+          'Save an uploaded picture, Excel sheet (.xlsx) or PDF, with an optional caption, into the "Test messages" group and queue it to be read like a WhatsApp file',
+        body: testFileSchema,
+      },
+    },
+    async (request, reply) => {
+      const result = await pasteTestFile(database, options.boss, options.mediaDir, request.body);
+      await log(request, 'test_message.file', `message:${result.messageId}`, {
         posterType: request.body.posterType,
         again: result.again,
       });

@@ -124,9 +124,10 @@ services:
       FIRM_DASHBOARD: ${FIRM_DASHBOARD:-off}
       USD_EGP_RATE: ${USD_EGP_RATE:-}
       MEDIA_DIR: /app/data/media
-    # Read-only: the review page shows the original flyers and PDFs.
+    # Read and write: the review page shows the original flyers and PDFs, and
+    # Test a message saves uploaded pictures, Excel sheets and PDFs here.
     volumes:
-      - media:/app/data/media:ro
+      - media:/app/data/media
     ports:
       - 127.0.0.1:3000:3000
     healthcheck:
@@ -161,5 +162,5 @@ services:
 
 volumes:
   pgdata:
-  # Downloaded WhatsApp media: capture writes, worker and api read.
+  # Downloaded WhatsApp media: capture writes, worker reads, api reads and saves test uploads.
   media:

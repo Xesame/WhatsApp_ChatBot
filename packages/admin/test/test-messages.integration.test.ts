@@ -1,9 +1,13 @@
-import { messages, units, unitSources, waGroups } from '@reb/db';
+import { mediaFiles, messages, units, unitSources, waGroups } from '@reb/db';
 import { createTestDatabase, testDatabaseUrl, type TestDatabase } from '@reb/db/testing';
 import { startQueue, type PgBoss } from '@reb/queue';
 import { eq } from 'drizzle-orm';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  pasteTestFile,
   pasteTestMessage,
   readTestMessageAgain,
   TEST_SENDER_HASH,
@@ -160,5 +164,53 @@ describe.skipIf(!testDatabaseUrl)('test messages (real Postgres)', () => {
       error: null,
     });
     expect(await preprocessJobs(pasted.messageId)).toBe(2);
+  });
+
+  it('saves an uploaded file like a downloaded WhatsApp file, with its own made-up sender, once', async () => {
+    const { db } = testDb.database;
+    const mediaDir = await mkdtemp(join(tmpdir(), 'reb-test-files-'));
+    try {
+      const bytes = Buffer.from('not really a png, the pipeline is not run here');
+      const upload = (caption: string | null) =>
+        pasteTestFile(testDb.database, boss, mediaDir, {
+          fileName: 'Price list.png',
+          data: bytes.toString('base64'),
+          caption,
+          posterType: 'developer',
+        });
+      const first = await upload('  Mivida prices  ');
+      expect(first.again).toBe(false);
+
+      const [row] = await db.select().from(messages).where(eq(messages.id, first.messageId));
+      expect(row).toMatchObject({ text: 'Mivida prices', mediaType: 'image', status: 'pending' });
+      expect(row?.senderHash).not.toBe(TEST_SENDER_HASH);
+      const [file] = await db
+        .select()
+        .from(mediaFiles)
+        .where(eq(mediaFiles.messageId, first.messageId));
+      expect(file).toMatchObject({
+        kind: 'image',
+        mimeType: 'image/png',
+        fileName: 'Price list.png',
+        status: 'downloaded',
+        sizeBytes: bytes.length,
+      });
+      expect(await readFile(join(mediaDir, file?.path ?? ''))).toEqual(bytes);
+      expect(await preprocessJobs(first.messageId)).toBe(1);
+      expect(await testMessage(db, first.messageId)).toMatchObject({
+        file: { name: 'Price list.png', kind: 'image' },
+        posterType: 'developer',
+      });
+
+      // The same file and caption again is read again; another caption is another message.
+      expect(await upload('Mivida prices')).toEqual({ messageId: first.messageId, again: true });
+      expect((await upload(null)).messageId).not.toBe(first.messageId);
+
+      await expect(
+        pasteTestFile(testDb.database, boss, mediaDir, { fileName: 'a.docx', data: 'AAAA' }),
+      ).rejects.toThrow(/Only pictures/);
+    } finally {
+      await rm(mediaDir, { recursive: true, force: true });
+    }
   });
 });

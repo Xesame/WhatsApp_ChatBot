@@ -43,6 +43,13 @@ export { getSetting, setSetting, SETTINGS, usdToEgpRate, type SettingKey } from 
 export { failedJobs, retryJob, stats, type FailedJob, type Stats } from './stats.ts';
 export { connectionStatus, type ConnectionView } from './whatsapp.ts';
 export {
+  MAX_TEST_FILE_BYTES,
+  pasteTestFile,
+  TEST_FILE_TYPES,
+  TestFileError,
+  testFileSchema,
+  testFileType,
+  type TestFileInput,
   pasteTestMessage,
   readTestMessageAgain,
   TEST_GROUP_NAME,

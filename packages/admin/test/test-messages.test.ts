@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { testGroupName, testMessageSchema, testMessageWaId } from '../src/test-messages.ts';
+import {
+  testFileSchema,
+  testFileType,
+  testGroupName,
+  testMessageSchema,
+  testMessageWaId,
+} from '../src/test-messages.ts';
 
 describe('test messages (pasted in the admin console)', () => {
   it('trims the text and accepts 1 to 20,000 characters', () => {
@@ -26,5 +32,23 @@ describe('test messages (pasted in the admin console)', () => {
   it('gives the same text the same message ID, and different text a different one', () => {
     expect(testMessageWaId('abc')).toBe(testMessageWaId('abc'));
     expect(testMessageWaId('abc')).not.toBe(testMessageWaId('abd'));
+  });
+
+  it('accepts pictures, Excel sheets and PDFs by extension, in any case, and nothing else', () => {
+    expect(testFileType('Flyer.JPG')).toMatchObject({ extension: 'jpg', kind: 'image' });
+    expect(testFileType('prices.xlsx')).toMatchObject({ kind: 'document' });
+    expect(testFileType('brochure.pdf').mime).toBe('application/pdf');
+    for (const bad of ['notes.docx', 'old.xls', 'clip.mp4', 'noextension'])
+      expect(() => testFileType(bad), bad).toThrow(/Only pictures/);
+  });
+
+  it('an empty caption is no caption', () => {
+    expect(testFileSchema.parse({ fileName: 'a.png', data: 'AA==', caption: '  ' }).caption).toBe(
+      null,
+    );
+    expect(testFileSchema.parse({ fileName: 'a.png', data: 'AA==' })).toMatchObject({
+      caption: null,
+      posterType: null,
+    });
   });
 });

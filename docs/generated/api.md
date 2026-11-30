@@ -252,6 +252,17 @@ Save a pasted sample message into the "Test messages" group and queue it to be r
 
 The last 10 test messages, newest first, with their status and listings
 
+### `POST /api/admin/test-messages/file`
+
+Save an uploaded picture, Excel sheet (.xlsx) or PDF, with an optional caption, into the "Test messages" group and queue it to be read like a WhatsApp file
+
+| In | Name | Type | Required |
+| --- | --- | --- | --- |
+| body | `fileName` | string | yes |
+| body | `data` | string | yes |
+| body | `caption` | string | no |
+| body | `posterType` | `"developer"` / `"broker"` | no |
+
 ### `GET /api/admin/test-messages/{id}`
 
 One test message with its status and the listings it made

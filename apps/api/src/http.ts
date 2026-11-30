@@ -80,6 +80,8 @@ export function sendError(
   if (error instanceof ReviewNotFound || error.name === 'NotFoundError') {
     return reply.code(404).send({ error: error.message });
   }
+  // A file the Test a message page cannot read (wrong type, too big, empty).
+  if (error.name === 'TestFileError') return reply.code(400).send({ error: error.message });
   if (error.name === 'ForbiddenError') return reply.code(403).send({ error: error.message });
   if (error.name === 'ConflictError') return reply.code(409).send({ error: error.message });
   const e = error as {

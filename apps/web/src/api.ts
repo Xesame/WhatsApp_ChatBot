@@ -195,6 +195,8 @@ export interface FailedJob {
 export interface TestMessage {
   id: number;
   text: string | null;
+  /** The uploaded picture, Excel sheet or PDF, if any. */
+  file: { name: string | null; kind: string } | null;
   posterType: 'developer' | 'broker' | null;
   status: 'pending' | 'processing' | 'processed' | 'skipped' | 'failed';
   error: string | null;

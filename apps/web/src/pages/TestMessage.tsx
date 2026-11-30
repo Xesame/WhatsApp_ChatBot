@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { api, type TestMessage } from '../api.ts';
 import {
@@ -26,6 +26,27 @@ import {
 
 const MAX_LENGTH = 20_000;
 const POLL_MS = 3_000;
+/** Same limit as the server (MAX_TEST_FILE_BYTES in @reb/admin). */
+const MAX_FILE_BYTES = 20 * 1024 * 1024;
+const ACCEPT = '.jpg,.jpeg,.png,.webp,.xlsx,.pdf';
+
+/** "Excel sheet", "PDF" or "Picture", from the file name. */
+export function fileLabel(name: string | null): string {
+  const ext = name?.split('.').pop()?.toLowerCase();
+  if (ext === 'xlsx') return 'Excel sheet';
+  if (ext === 'pdf') return 'PDF';
+  return 'Picture';
+}
+
+/** The file's bytes as base64, the way the server takes them (one JSON request). */
+function readBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve((reader.result as string).replace(/^data:[^,]*,/, ''));
+    reader.onerror = () => reject(new Error('Could not read the file'));
+    reader.readAsDataURL(file);
+  });
+}
 
 const POSTER: Record<string, string> = {
   developer: 'Developer',
@@ -74,6 +95,14 @@ function UnitLinks({ message }: { message: TestMessage }) {
 export function TestMessagePage() {
   const queryClient = useQueryClient();
   const [text, setText] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const clearFile = () => {
+    setFile(null);
+    setFileError(null);
+    if (fileInput.current) fileInput.current.value = '';
+  };
   const [posterType, setPosterType] = useState<'' | 'developer' | 'broker'>('');
   const [current, setCurrent] = useState<{ id: number; again: boolean } | null>(null);
 
@@ -93,11 +122,21 @@ export function TestMessagePage() {
   const refreshList = () => queryClient.invalidateQueries({ queryKey: ['test-messages'] });
 
   const read = useMutation({
-    mutationFn: () =>
-      api<{ messageId: number; again: boolean }>('/api/admin/test-messages', {
-        method: 'POST',
-        body: { text, posterType: posterType || null },
-      }),
+    mutationFn: async () =>
+      file
+        ? api<{ messageId: number; again: boolean }>('/api/admin/test-messages/file', {
+            method: 'POST',
+            body: {
+              fileName: file.name,
+              data: await readBase64(file),
+              caption: text.trim() || null,
+              posterType: posterType || null,
+            },
+          })
+        : api<{ messageId: number; again: boolean }>('/api/admin/test-messages', {
+            method: 'POST',
+            body: { text, posterType: posterType || null },
+          }),
     onSuccess: async (result) => {
       setCurrent({ id: result.messageId, again: result.again });
       await queryClient.invalidateQueries({ queryKey: ['test-message', result.messageId] });
@@ -122,7 +161,7 @@ export function TestMessagePage() {
     <>
       <PageTitle
         title="Test a message"
-        subtitle="Paste a WhatsApp message to see how the bot reads it. It goes through the same steps as a message from a watched group, in a group called “Test messages”. The listings it makes are real: reject them in Review if you don't want to keep them."
+        subtitle="Paste a WhatsApp message, or attach a picture, Excel sheet or PDF, to see how the bot reads it. It goes through the same steps as a message from a watched group, in a group called “Test messages”. The listings it makes are real: reject them in Review if you don't want to keep them."
       />
       <div className="space-y-6">
         <Card>
@@ -130,17 +169,63 @@ export function TestMessagePage() {
             className="space-y-4"
             onSubmit={(e) => {
               e.preventDefault();
-              if (text.trim()) read.mutate();
+              if (file || text.trim()) read.mutate();
             }}
           >
-            <Label text="Message" hint="Arabic or English, up to 20,000 characters.">
+            <div className="space-y-2">
+              <p className="text-sm font-bold">File</p>
+              <p className="text-xs text-muted">
+                Optional. A flyer or price-list picture (JPG, PNG, WebP), an Excel sheet (.xlsx) or
+                a PDF, up to 20 MB. It is read like a file posted in a WhatsApp group.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className={buttonClass('secondary', 'sm') + ' cursor-pointer'}>
+                  {file ? 'Choose another file' : 'Attach a file'}
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    accept={ACCEPT}
+                    className="sr-only"
+                    onChange={(e) => {
+                      const chosen = e.target.files?.[0] ?? null;
+                      setFileError(null);
+                      if (chosen && chosen.size > MAX_FILE_BYTES) {
+                        setFile(null);
+                        setFileError('That file is larger than 20 MB.');
+                        e.target.value = '';
+                        return;
+                      }
+                      setFile(chosen);
+                    }}
+                  />
+                </label>
+                {file && (
+                  <>
+                    <Badge tone="outline">{fileLabel(file.name)}</Badge>
+                    <span className="text-sm break-all">{file.name}</span>
+                    <Button variant="quiet" size="sm" onClick={clearFile}>
+                      Remove
+                    </Button>
+                  </>
+                )}
+              </div>
+              <ErrorNote error={fileError} />
+            </div>
+            <Label
+              text={file ? 'Caption' : 'Message'}
+              hint={
+                file
+                  ? 'Optional: the text sent with the file, as on WhatsApp.'
+                  : 'Arabic or English, up to 20,000 characters.'
+              }
+            >
               <textarea
                 dir="auto"
                 rows={10}
                 maxLength={MAX_LENGTH}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
-                placeholder="Paste the message here"
+                placeholder={file ? 'Text sent with the file (optional)' : 'Paste the message here'}
                 className="w-full rounded-control border border-line bg-paper px-3 py-2 text-sm text-ink placeholder:text-muted hover:border-muted/50 focus:border-graphite"
               />
             </Label>
@@ -159,8 +244,8 @@ export function TestMessagePage() {
                 </Select>
               </Label>
             </div>
-            <Button type="submit" disabled={read.isPending || !text.trim()}>
-              {read.isPending ? 'Sending…' : 'Read this message'}
+            <Button type="submit" disabled={read.isPending || (!file && !text.trim())}>
+              {read.isPending ? 'Sending…' : file ? 'Read this file' : 'Read this message'}
             </Button>
             <ErrorNote error={read.error} />
           </form>
@@ -198,6 +283,12 @@ export function TestMessagePage() {
                 return (
                   <tr key={m.id}>
                     <td className={`${td} max-w-md`}>
+                      {m.file && (
+                        <p className="mb-1 flex flex-wrap items-center gap-1.5 text-sm">
+                          <Badge tone="outline">{fileLabel(m.file.name)}</Badge>
+                          <span className="break-all">{m.file.name}</span>
+                        </p>
+                      )}
                       <p dir="auto" className="line-clamp-2 break-words">
                         {m.text}
                       </p>

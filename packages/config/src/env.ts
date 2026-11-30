@@ -124,7 +124,7 @@ export const envSchema = z.object({
     .meta({
       description:
         'Folder where downloaded WhatsApp media is stored. Defaults to `data/media` in the repository; Docker keeps it in the `media` volume.',
-      usedBy: 'capture, worker',
+      usedBy: 'capture, worker, api',
       examples: [''],
     }),
   MEDIA_MAX_BYTES: z.coerce
