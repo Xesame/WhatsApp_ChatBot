@@ -7,6 +7,8 @@ import {
   mediaFiles,
   messages,
   projects,
+  reviewCorrections,
+  unitPrices,
   units,
   unitSources,
   waGroups,
@@ -702,6 +704,98 @@ describe.skipIf(!testDatabaseUrl)('admin API (real Postgres, real Better Auth)',
     expect(manual?.userId).not.toBeNull();
     expect(audits.map((r) => r.action)).toContain('dedup.dismiss');
     expect((await post(`/api/admin/duplicates/999999/dismiss`)).statusCode).toBe(404);
+  });
+
+  it('deletes listings for good, with the copies merged into them; messages and Review corrections stay', async () => {
+    const { db } = testDb.database;
+    const [group] = await db.select().from(waGroups);
+    const sentAt = new Date('2026-10-20T10:00:00Z');
+    const [message] = await db
+      .insert(messages)
+      .values({
+        groupId: group?.id ?? 0,
+        waMessageId: 'DEL1',
+        senderHash: 'h',
+        sentAt,
+        text: 'x',
+        status: 'processed',
+      })
+      .returning();
+    const unit = async (values: Partial<typeof units.$inferInsert> = {}) => {
+      const [row] = await db
+        .insert(units)
+        .values({
+          unitType: 'Chalet',
+          confidence: 1,
+          needsReview: false,
+          firstSeenAt: sentAt,
+          lastSeenAt: sentAt,
+          ...values,
+        })
+        .returning();
+      await db
+        .insert(unitSources)
+        .values({ unitId: row?.id ?? 0, messageId: message?.id ?? 0, role: 'listing' });
+      return row?.id ?? 0;
+    };
+    const x = await unit();
+    const y = await unit({ status: 'merged', mergedIntoId: x });
+    const w = await unit({ status: 'merged', mergedIntoId: y });
+    const z = await unit();
+    const [low, high] = x < z ? [x, z] : [z, x];
+    await db.insert(duplicateCandidates).values({ unitLowId: low, unitHighId: high, reason: 'r' });
+    await db.insert(unitPrices).values({
+      unitId: x,
+      minPrice: 1,
+      maxPrice: 1,
+      priceCurrency: 'EGP',
+      observedAt: sentAt,
+      sourceMessageId: message?.id ?? 0,
+    });
+    const [correction] = await db
+      .insert(reviewCorrections)
+      .values({ unitId: x, messageId: message?.id ?? 0, action: 'approve' })
+      .returning();
+
+    const del = (payload: unknown, headers: Record<string, string> = as(cookie)) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/admin/units/delete',
+        headers,
+        payload: payload as object,
+      });
+    expect((await del({ ids: [x] }, {})).statusCode).toBe(401);
+    expect((await del({ ids: [] })).statusCode).toBe(400);
+
+    const res = await del({ ids: [x] });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ deleted: [x] });
+    const left = (await db.select({ id: units.id }).from(units)).map((r) => r.id);
+    expect(left).toContain(z);
+    for (const gone of [x, y, w]) expect(left).not.toContain(gone);
+    expect(await db.select().from(unitPrices).where(eq(unitPrices.unitId, x))).toEqual([]);
+    expect(
+      await db.select().from(duplicateCandidates).where(eq(duplicateCandidates.unitLowId, low)),
+    ).toEqual([]);
+    const [kept] = await db
+      .select()
+      .from(reviewCorrections)
+      .where(eq(reviewCorrections.id, correction?.id ?? 0));
+    expect(kept?.unitId).toBeNull();
+    expect(
+      await db
+        .select()
+        .from(messages)
+        .where(eq(messages.id, message?.id ?? 0)),
+    ).toHaveLength(1);
+    const [row] = (await db.select().from(auditLog)).filter((r) => r.action === 'units.delete');
+    expect(row?.target).toBe(`unit:${x}`);
+    expect(row?.details).toMatchObject({ deleted: [x] });
+    expect(row?.userId).not.toBeNull();
+
+    // Pressing Delete again changes nothing; several at once works.
+    expect((await del({ ids: [x] })).json()).toEqual({ deleted: [] });
+    expect((await del({ ids: [z, x] })).json()).toEqual({ deleted: [z] });
   });
 
   it('signs out', async () => {

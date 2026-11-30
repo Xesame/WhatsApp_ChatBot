@@ -81,6 +81,14 @@ Correct fields, approve, or reject a unit. Corrections are kept for the accuracy
 | body | `remember` | list of object | no |
 | body | `siblings` | object | no |
 
+### `POST /api/admin/units/delete`
+
+Delete listings for good, with their price history, payment plans and the copies merged into them. The WhatsApp messages and Review corrections stay.
+
+| In | Name | Type | Required |
+| --- | --- | --- | --- |
+| body | `ids` | list of integer (1–…) | yes |
+
 ### `GET /api/admin/duplicates`
 
 Pairs of units that may be the same offering, waiting for a decision, and what the daily sweep merged by itself in the last 7 days

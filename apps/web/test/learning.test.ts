@@ -146,6 +146,8 @@ describe('Review feedback', () => {
       message: 'Marked as not a listing ✓',
       backToQueue: true,
     });
+    expect(afterReview('delete', true)).toEqual({ message: 'Deleted ✓', backToQueue: true });
+    expect(afterReview('delete', false).backToQueue).toBe(false);
   });
   it('confirms but stays put in the normal queue and after Save', () => {
     expect(afterReview('approve', false).backToQueue).toBe(false);

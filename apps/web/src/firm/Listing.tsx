@@ -93,6 +93,16 @@ export function Listing() {
     queryKey: ['listing', id],
     queryFn: () => api<ListingDetail>(`/api/app/listings/${id ?? ''}`),
   });
+  // Owners only: delete this listing for good, then back to the list.
+  const queryClient = useQueryClient();
+  const remove = useMutation({
+    mutationFn: () =>
+      api('/api/admin/units/delete', { method: 'POST', body: { ids: [Number(id)] } }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['listings'] });
+      void navigate('/app', { replace: true });
+    },
+  });
 
   if (listing.isPending) return <Loading />;
   if (listing.error) return <ErrorNote error={listing.error} />;
@@ -185,9 +195,24 @@ export function Listing() {
 
   return (
     <div className="space-y-4">
-      <Button variant="quiet" size="sm" onClick={() => void navigate(-1)}>
-        {i18n.dir === 'rtl' ? '→' : '←'} {t('listing.back')}
-      </Button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button variant="quiet" size="sm" onClick={() => void navigate(-1)}>
+          {i18n.dir === 'rtl' ? '→' : '←'} {t('listing.back')}
+        </Button>
+        {me.role === 'owner' && (
+          <Button
+            variant="dangerQuiet"
+            size="sm"
+            disabled={remove.isPending}
+            onClick={() => {
+              if (window.confirm(t('delete.confirmOne'))) remove.mutate();
+            }}
+          >
+            {t('delete.button')}
+          </Button>
+        )}
+      </div>
+      <ErrorNote error={remove.error} />
 
       <Card>
         <div className="flex flex-wrap items-start justify-between gap-6">

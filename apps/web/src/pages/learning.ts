@@ -201,10 +201,11 @@ export function newNameStart(written: string): { nameEn: string; nameAr: string 
  * without a decision stays where it is.
  */
 export function afterReview(
-  action: 'save' | 'approve' | 'reject',
+  action: 'save' | 'approve' | 'reject' | 'delete',
   singleListing: boolean,
 ): { message: string; backToQueue: boolean } {
   if (action === 'approve') return { message: 'Approved ✓', backToQueue: singleListing };
+  if (action === 'delete') return { message: 'Deleted ✓', backToQueue: singleListing };
   if (action === 'reject')
     return { message: 'Marked as not a listing ✓', backToQueue: singleListing };
   return { message: 'Saved ✓', backToQueue: false };

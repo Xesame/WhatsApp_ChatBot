@@ -1,4 +1,5 @@
 export { audit, type AuditEntry } from './audit.ts';
+export { deleteUnits, MAX_DELETE } from './delete.ts';
 export {
   addAlias,
   createEntity,

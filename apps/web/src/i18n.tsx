@@ -10,6 +10,15 @@ export type Locale = 'en' | 'ar';
 
 const en = {
   'app.name': 'Real Estate Bot',
+  'delete.button': 'Delete',
+  'delete.selected': '{n} selected',
+  'delete.clear': 'Clear selection',
+  'delete.select': 'Select this listing',
+  'delete.selectAll': 'Select all on this page',
+  'delete.confirmMany':
+    'Delete {n} listing(s)? Their price history and payment plans go too. This cannot be undone.',
+  'delete.confirmOne':
+    'Delete this listing? Its price history and payment plans go too. This cannot be undone.',
   'nav.search': 'Search',
   'nav.menu': 'Menu',
   'search.several': 'Several',
@@ -223,6 +232,13 @@ export type MessageKey = keyof typeof en;
 
 const ar: Record<MessageKey, string> = {
   'app.name': 'Real Estate Bot',
+  'delete.button': 'حذف',
+  'delete.selected': 'تم اختيار {n}',
+  'delete.clear': 'إلغاء الاختيار',
+  'delete.select': 'اختر هذه الوحدة',
+  'delete.selectAll': 'اختر كل وحدات هذه الصفحة',
+  'delete.confirmMany': 'حذف {n} وحدة؟ سيتم حذف سجل الأسعار وخطط السداد أيضًا. لا يمكن التراجع.',
+  'delete.confirmOne': 'حذف هذه الوحدة؟ سيتم حذف سجل الأسعار وخطط السداد أيضًا. لا يمكن التراجع.',
   'nav.search': 'البحث',
   'nav.menu': 'القائمة',
   'search.several': 'عدة',

@@ -19,6 +19,7 @@ import {
   td,
 } from '../ui.tsx';
 import { Filters } from './Filters.tsx';
+import { useMe } from './Shell.tsx';
 import { areaText, deliveryText, paymentText, priceText } from './format.ts';
 
 const PAGE_SIZE = 25;
@@ -47,6 +48,11 @@ export function Search() {
   const [saving, setSaving] = useState(false);
   const [text, setText] = useState(filters.q ?? '');
   useEffect(() => setText(filters.q ?? ''), [filters.q]);
+  // Owners (Hassan and his friend) can tick listings and delete them; firm
+  // users never see the tick boxes. A new page or new filters clear the ticks.
+  const owner = useMe().data?.role === 'owner';
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  useEffect(() => setSelected(new Set()), [query, page]);
 
   const options = useQuery({
     queryKey: ['options'],
@@ -316,8 +322,18 @@ export function Search() {
           )}
           {results.data && results.data.items.length > 0 && (
             <div className={cx(results.isPlaceholderData && 'opacity-60')}>
+              {owner && selected.size > 0 && (
+                <DeleteBar
+                  ids={[...selected]}
+                  onDone={() => setSelected(new Set())}
+                  onClear={() => setSelected(new Set())}
+                />
+              )}
               {view === 'table' ? (
-                <ResultsTable items={results.data.items} />
+                <ResultsTable
+                  items={results.data.items}
+                  selection={owner ? { selected, setSelected } : undefined}
+                />
               ) : (
                 <ResultCards items={results.data.items} />
               )}
@@ -374,13 +390,80 @@ function planTag(item: SearchItem, i18n: I18n): string | null {
   return null;
 }
 
-function ResultsTable({ items }: { items: SearchItem[] }) {
+interface Selection {
+  selected: Set<number>;
+  setSelected: (next: Set<number>) => void;
+}
+
+/** "3 selected — Delete": shown above the results while owners have listings ticked. */
+function DeleteBar({
+  ids,
+  onDone,
+  onClear,
+}: {
+  ids: number[];
+  onDone: () => void;
+  onClear: () => void;
+}) {
+  const { t } = useI18n();
+  const queryClient = useQueryClient();
+  const remove = useMutation({
+    mutationFn: () =>
+      api<{ deleted: number[] }>('/api/admin/units/delete', { method: 'POST', body: { ids } }),
+    onSuccess: async () => {
+      onDone();
+      await queryClient.invalidateQueries({ queryKey: ['listings'] });
+    },
+  });
+  return (
+    <Card className="mb-3 flex flex-wrap items-center gap-3 py-3">
+      <p className="text-sm font-bold">{t('delete.selected', { n: ids.length })}</p>
+      <Button
+        variant="danger"
+        disabled={remove.isPending}
+        onClick={() => {
+          if (window.confirm(t('delete.confirmMany', { n: ids.length }))) remove.mutate();
+        }}
+      >
+        {t('delete.button')}
+      </Button>
+      <Button variant="quiet" disabled={remove.isPending} onClick={onClear}>
+        {t('delete.clear')}
+      </Button>
+      <ErrorNote error={remove.error} />
+    </Card>
+  );
+}
+
+function ResultsTable({ items, selection }: { items: SearchItem[]; selection?: Selection }) {
   const i18n = useI18n();
   const { t } = i18n;
+  const allTicked = selection !== undefined && items.every((i) => selection.selected.has(i.id));
+  const toggle = (id: number) => {
+    if (!selection) return;
+    const next = new Set(selection.selected);
+    if (!next.delete(id)) next.add(id);
+    selection.setSelected(next);
+  };
   return (
     <Card className="p-0">
       <Table
         head={[
+          ...(selection
+            ? [
+                <input
+                  key="all"
+                  type="checkbox"
+                  className="accent-graphite"
+                  aria-label={t('delete.selectAll')}
+                  title={t('delete.selectAll')}
+                  checked={allTicked}
+                  onChange={() =>
+                    selection.setSelected(allTicked ? new Set() : new Set(items.map((i) => i.id)))
+                  }
+                />,
+              ]
+            : []),
           t('col.listing'),
           t('col.type'),
           t('col.area'),
@@ -393,6 +476,17 @@ function ResultsTable({ items }: { items: SearchItem[] }) {
       >
         {items.map((item) => (
           <tr key={item.id} className="hover:bg-bone">
+            {selection && (
+              <td className={td}>
+                <input
+                  type="checkbox"
+                  className="accent-graphite"
+                  aria-label={t('delete.select')}
+                  checked={selection.selected.has(item.id)}
+                  onChange={() => toggle(item.id)}
+                />
+              </td>
+            )}
             <td className={td}>
               <Link to={`/app/listings/${item.id}`} className="font-bold hover:underline">
                 {i18n.name(item.project)}

@@ -278,7 +278,7 @@ function ReviewItem({
   onSkip?: () => void;
   onStart: () => void;
   /** `siblings`: how many other listings from the message the save changed too. */
-  onDone: (action: 'save' | 'approve' | 'reject', siblings?: number) => void;
+  onDone: (action: 'save' | 'approve' | 'reject' | 'delete', siblings?: number) => void;
 }) {
   const { unit } = view;
   const initial = useMemo(
@@ -356,6 +356,12 @@ function ReviewItem({
       });
     },
     onSuccess: (data, action) => onDone(action, data.siblings),
+    onError: (e) => setFormError(e instanceof Error ? e.message : String(e)),
+  });
+  // "Delete": the listing goes for good (unlike "Not a listing", which hides it).
+  const remove = useMutation({
+    mutationFn: () => api('/api/admin/units/delete', { method: 'POST', body: { ids: [unit.id] } }),
+    onSuccess: () => onDone('delete'),
     onError: (e) => setFormError(e instanceof Error ? e.message : String(e)),
   });
   const run = (action: 'save' | 'approve' | 'reject') => {
@@ -559,6 +565,23 @@ function ReviewItem({
               onClick={() => run('reject')}
             >
               Not a listing
+            </Button>
+            <Button
+              variant="dangerQuiet"
+              disabled={review.isPending || remove.isPending}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    'Delete this listing? Its price history and payment plans go too. This cannot be undone.',
+                  )
+                ) {
+                  onStart();
+                  setFormError(null);
+                  remove.mutate();
+                }
+              }}
+            >
+              Delete
             </Button>
           </div>
         </div>

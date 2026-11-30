@@ -3,12 +3,14 @@ import {
   audit,
   connectionStatus,
   createEntity,
+  deleteUnits,
   EnglishNameError,
   listEnglishNeeded,
   dismissDuplicate,
   failedJobs,
   getSetting,
   listEntities,
+  MAX_DELETE,
   mergeDuplicate,
   mergeEntities,
   pasteTestMessage,
@@ -294,6 +296,26 @@ export const adminRoutes: FastifyPluginCallback<AdminOptions & { database: Datab
         ? { ...unit, siblings, recheck: await recheck() }
         : { ...unit, siblings };
     },
+  );
+
+  // Deleting listings (Listings page tick boxes, a listing's page, Review)
+
+  api.post(
+    '/units/delete',
+    {
+      schema: {
+        tags: ['Review'],
+        summary:
+          'Delete listings for good, with their price history, payment plans and the copies merged into them. The WhatsApp messages and Review corrections stay.',
+        body: z.object({ ids: z.array(id).min(1).max(MAX_DELETE) }).strict(),
+      },
+    },
+    // deleteUnits writes the audit row (units.delete).
+    async (request) =>
+      deleteUnits(database, request.body.ids, {
+        userId: request.owner?.id ?? null,
+        ipAddress: request.ip,
+      }),
   );
 
   // Possible duplicates (the daily sweep merges sure ones by itself)
