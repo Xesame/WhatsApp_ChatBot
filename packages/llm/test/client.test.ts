@@ -355,10 +355,11 @@ describe('answers cut off by the output limit', () => {
     ]);
     await make(fetchFn).callJson(chain, call);
     expect(requests[0]?.body.max_completion_tokens).toBeUndefined();
-    expect(requests[1]?.body).toMatchObject({
-      max_completion_tokens: 16384,
-      reasoning_effort: 'low',
-    });
+    // Groq's free tier counts the answer limit against its 8,000 tokens a
+    // minute, so the limit is lowered to what is left after the question.
+    expect(requests[1]?.body).toMatchObject({ reasoning_effort: 'low' });
+    expect(requests[1]?.body.max_completion_tokens).toBeGreaterThan(7_000);
+    expect(requests[1]?.body.max_completion_tokens).toBeLessThan(8_000);
     expect(requests[2]?.body.max_completion_tokens).toBe(16384);
     expect(requests[2]?.body.reasoning_effort).toBeUndefined();
   });

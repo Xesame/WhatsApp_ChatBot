@@ -140,10 +140,8 @@ describe('LlmClient.callSearch', () => {
       status: 'error',
       error: 'answer cut off (output limit)',
     });
-    expect(requests[1]?.body).toMatchObject({
-      max_completion_tokens: 16384,
-      reasoning_effort: 'low',
-    });
+    expect(requests[1]?.body).toMatchObject({ reasoning_effort: 'low' });
+    expect(requests[1]?.body.max_completion_tokens).toBeLessThan(8_000);
   });
 
   it('gives no answer when Groq stopped at its output limit', async () => {

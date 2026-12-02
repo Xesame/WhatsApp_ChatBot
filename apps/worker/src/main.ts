@@ -6,6 +6,7 @@ import {
   preprocess,
   queueEnglishNameLater,
   queueLookupLater,
+  queueTranscribeLater,
   RetryableError,
   runEnglishName,
   runLookup,
@@ -123,9 +124,15 @@ await runService('worker', async ({ config, logger, database }) => {
   // days) until a key is added and the worker restarts.
   if (llm.canUse(models.classify) && llm.canUse(models.extract)) {
     // Files: read the text in images, PDFs and spreadsheets first.
-    await handle('transcribe', ({ messageId }, job) => transcribe(deps, messageId, job));
+    // An image waiting for Gemini's free quota is queued again for later.
+    await handle('transcribe', async ({ messageId, waits = 0 }, job) => {
+      if ((await transcribe(deps, messageId, { ...job, waits })) === 'waiting')
+        await queueTranscribeLater(boss, messageId, waits);
+    });
     await handle('classify', ({ messageId }) => classify(deps, messageId));
-    await handle('extract', ({ messageId, intent }) => extract(deps, messageId, intent));
+    await handle('extract', ({ messageId, intent }, job) =>
+      extract(deps, messageId, intent, { lastAttempt: job.lastAttempt }),
+    );
     logger.info(
       {
         vision: config.LLM_VISION_MODELS,

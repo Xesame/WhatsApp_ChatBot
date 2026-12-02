@@ -1,13 +1,15 @@
 import { containsPersonalData } from './privacy.ts';
 import {
   costOf,
+  DEFAULT_MAX_OUTPUT_TOKENS,
   modelLabel,
   outputSettings,
   PROVIDERS,
   type ModelRef,
   type ProviderName,
 } from './models.ts';
-import { RateLimiter } from './rate-limit.ts';
+import { estimateRequestTokens, hasImages, limitsFor } from './limits.ts';
+import { RateLimiter, TokenBudget } from './rate-limit.ts';
 import {
   canSearch,
   geminiSearchRequest,
@@ -72,6 +74,8 @@ export interface Attempt {
   latencyMs: number;
   status: AttemptStatus;
   error: string | null;
+  /** The checked answer of a successful JSON call (one per batch when a sheet is read in parts). */
+  parsed?: unknown;
 }
 
 export interface JsonCall<T> {
@@ -118,8 +122,16 @@ export interface LlmClientOptions {
   freeTier: boolean;
   fetch?: typeof fetch;
   limiter?: RateLimiter;
+  /** Paces models with a tokens-per-minute limit (see limits.ts). */
+  tokenBudget?: TokenBudget;
   now?: () => number;
 }
+
+/**
+ * The smallest answer worth asking for. A request whose question leaves less
+ * room than this under the model's tokens-per-minute limit is not sent.
+ */
+const MIN_ANSWER_TOKENS = 1_024;
 
 class HttpError extends Error {
   readonly status: number;
@@ -150,12 +162,14 @@ interface CompletionResponse {
 export class LlmClient {
   private readonly options: LlmClientOptions;
   private readonly limiter: RateLimiter;
+  private readonly tokens: TokenBudget;
   private readonly fetchFn: typeof fetch;
   private readonly now: () => number;
 
   constructor(options: LlmClientOptions) {
     this.options = options;
     this.limiter = options.limiter ?? new RateLimiter(options.requestsPerMinute);
+    this.tokens = options.tokenBudget ?? new TokenBudget();
     this.fetchFn = options.fetch ?? globalThis.fetch;
     this.now = options.now ?? Date.now;
   }
@@ -163,6 +177,18 @@ export class LlmClient {
   /** True if at least one model in the list has an API key configured. */
   canUse(models: ModelRef[]): boolean {
     return models.some((m) => Boolean(this.options.apiKeys[m.provider]));
+  }
+
+  /**
+   * The models in a list that would be tried for these messages: those with
+   * an API key, and, when the messages include an image, only models that
+   * can read images (Groq cannot, so flyers wait for Gemini).
+   */
+  usable(models: ModelRef[], messages: ChatMessage[] = []): ModelRef[] {
+    const images = hasImages(messages);
+    return models.filter(
+      (m) => Boolean(this.options.apiKeys[m.provider]) && (!images || limitsFor(m).readsImages),
+    );
   }
 
   async callJson<T>(
@@ -175,15 +201,17 @@ export class LlmClient {
       json_schema: { name: call.schemaName, strict: true, schema: call.jsonSchema },
     };
     const attempts: Attempt[] = [];
-    for (const ref of models) {
-      if (!this.options.apiKeys[ref.provider]) continue;
+    for (const ref of this.usable(models, call.messages)) {
       let messages = call.messages;
       for (let retry = 0; retry < 2; retry++) {
         const attempt = await this.request(ref, call, messages, format);
         attempts.push(attempt);
         if (attempt.status !== 'ok' && attempt.status !== 'invalid') break; // next model
         const checked = this.check(attempt, call);
-        if (checked.ok) return { data: checked.data, attempts };
+        if (checked.ok) {
+          attempt.parsed = checked.data;
+          return { data: checked.data, attempts };
+        }
         attempt.status = 'invalid';
         attempt.error = checked.error;
         messages = [
@@ -209,8 +237,7 @@ export class LlmClient {
   ): Promise<{ text: string | null; attempts: Attempt[] }> {
     this.refusePersonalData(call.messages);
     const attempts: Attempt[] = [];
-    for (const ref of models) {
-      if (!this.options.apiKeys[ref.provider]) continue;
+    for (const ref of this.usable(models, call.messages)) {
       const attempt = await this.request(ref, call, call.messages, undefined);
       attempts.push(attempt);
       const text = attempt.rawOutput?.trim();
@@ -279,16 +306,18 @@ export class LlmClient {
         readGeminiSearch(json),
       );
     }
+    const body = groqSearchRequest(ref.model, call.messages);
+    const size = this.size(ref, call.messages, undefined, call.maxOutputTokens);
+    if ('tooLarge' in size)
+      return { attempt: this.notSent(ref, call.promptVersion, body, size.tooLarge), reading: null };
     return this.exchange(
       ref,
       call.promptVersion,
       `${PROVIDERS[provider].baseUrl}/chat/completions`,
       { authorization: `Bearer ${key}` },
-      {
-        ...groqSearchRequest(ref.model, call.messages),
-        ...outputSettings(ref, call.maxOutputTokens),
-      },
+      { ...body, ...outputSettings(ref, size.maxOutputTokens) },
       (json) => readGroqSearch(json),
+      size.booking,
     );
   }
 
@@ -322,14 +351,16 @@ export class LlmClient {
   ): Promise<Attempt> {
     const provider = PROVIDERS[ref.provider];
     const extraBody = 'extraBody' in provider ? provider.extraBody : {};
+    const size = this.size(ref, messages, responseFormat, call.maxOutputTokens);
     const body = {
       ...extraBody,
       model: ref.model,
       messages,
       temperature: 0,
-      ...outputSettings(ref, call.maxOutputTokens),
+      ...outputSettings(ref, 'tooLarge' in size ? call.maxOutputTokens : size.maxOutputTokens),
       ...(responseFormat ? { response_format: responseFormat } : {}),
     };
+    if ('tooLarge' in size) return this.notSent(ref, call.promptVersion, body, size.tooLarge);
     const { attempt } = await this.exchange(
       ref,
       call.promptVersion,
@@ -345,8 +376,63 @@ export class LlmClient {
           outputTokens: response.usage?.completion_tokens ?? null,
         };
       },
+      size.booking,
     );
     return attempt;
+  }
+
+  /**
+   * Fits a request to the model's limits (limits.ts). For a model with a
+   * tokens-per-minute limit (Groq), the answer limit sent is lowered so the
+   * question plus the longest answer stay under it, and that many tokens are
+   * booked before sending. A question too big to leave room for an answer is
+   * not sent at all: the provider would refuse it anyway.
+   */
+  private size(
+    ref: ModelRef,
+    messages: ChatMessage[],
+    responseFormat: Record<string, unknown> | undefined,
+    requested: number | undefined,
+  ):
+    | { maxOutputTokens: number; booking?: { tokens: number; perMinute: number } }
+    | { tooLarge: string } {
+    const limits = limitsFor(ref);
+    let maxOutputTokens = Math.min(requested ?? DEFAULT_MAX_OUTPUT_TOKENS, limits.maxOutputTokens);
+    if (limits.tokensPerMinute === null) return { maxOutputTokens };
+    const input = estimateRequestTokens(messages, responseFormat);
+    const room = limits.tokensPerMinute - input;
+    if (room < MIN_ANSWER_TOKENS) {
+      return {
+        tooLarge: `Too large for ${modelLabel(ref)}: about ${input.toLocaleString('en')} tokens, and it allows ${limits.tokensPerMinute.toLocaleString('en')} a minute with the answer; not sent`,
+      };
+    }
+    maxOutputTokens = Math.min(maxOutputTokens, room);
+    return {
+      maxOutputTokens,
+      booking: { tokens: input + maxOutputTokens, perMinute: limits.tokensPerMinute },
+    };
+  }
+
+  /** An attempt that was never sent (too large for the model), recorded like any other. */
+  private notSent(
+    ref: ModelRef,
+    promptVersion: string,
+    body: Record<string, unknown>,
+    error: string,
+  ): Attempt {
+    return {
+      provider: ref.provider,
+      model: ref.model,
+      promptVersion,
+      request: forRecord(body),
+      rawOutput: null,
+      inputTokens: null,
+      outputTokens: null,
+      costUsd: null,
+      latencyMs: 0,
+      status: 'error',
+      error,
+    };
   }
 
   /**
@@ -360,6 +446,7 @@ export class LlmClient {
     headers: Record<string, string>,
     body: Record<string, unknown>,
     read: (json: unknown) => R,
+    booking?: { tokens: number; perMinute: number },
   ): Promise<{ attempt: Attempt; reading: R | null }> {
     const base: Omit<Attempt, 'status' | 'error' | 'latencyMs' | 'rawOutput'> = {
       provider: ref.provider,
@@ -372,6 +459,9 @@ export class LlmClient {
     };
 
     await this.limiter.acquire(modelLabel(ref));
+    const booked = booking
+      ? await this.tokens.book(modelLabel(ref), booking.tokens, booking.perMinute)
+      : null;
     const started = this.now();
     try {
       const response = await this.fetchFn(url, {
@@ -384,6 +474,8 @@ export class LlmClient {
       if (!response.ok) throw new HttpError(response.status, text);
       const reading = read(JSON.parse(text));
       const { inputTokens, outputTokens } = reading;
+      if (booked && inputTokens !== null && outputTokens !== null)
+        this.tokens.settle(booked, inputTokens + outputTokens);
       const done = {
         ...base,
         rawOutput: reading.text,
@@ -403,6 +495,8 @@ export class LlmClient {
       }
       return { attempt: { ...done, status: 'ok', error: null }, reading };
     } catch (error) {
+      // A refused request (rate limit, server error) used no tokens.
+      if (booked && error instanceof HttpError) this.tokens.settle(booked, 0);
       const latencyMs = this.now() - started;
       const message = error instanceof Error ? error.message : String(error);
       const status: AttemptStatus =
