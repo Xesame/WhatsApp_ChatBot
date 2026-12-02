@@ -1,4 +1,13 @@
-import type { Category, PaymentPlan, RawUnit, Unit, UnitType } from '@reb/schema';
+import type {
+  CashOffer,
+  Category,
+  PaymentPlan,
+  RawPaymentPlan,
+  RawUnit,
+  Unit,
+  UnitType,
+} from '@reb/schema';
+import { checkCashDiscount } from './discount.ts';
 import { detectCurrency, parseDelivery, parseFloor, parseInstallments } from './fields.ts';
 import { parseCount, parsePercentOrAmount, parseRange } from './numbers.ts';
 import { normalizePlans } from './plans.ts';
@@ -126,6 +135,8 @@ const COPIED_FIELDS = [
   'down_payment',
   'installments',
   'cash_discount',
+  'price_before_discount',
+  'price_after_discount',
 ] as const satisfies readonly (keyof RawUnit)[];
 
 /** The review reason added when a price had no "million"/"thousand" and was read as millions. */
@@ -252,6 +263,84 @@ export function scoreConfidence(parts: {
 }
 
 /**
+ * The unit's cash discount, checked (see discount.ts). The discount can be
+ * written for the whole unit or in one of its plans (often a "Cash" plan
+ * listed after the installment plans), so every plan that states one is
+ * checked too, with its name in the reasons. The unit's own offer is its
+ * own phrases when they say something, else the first plan's.
+ */
+export function cashDiscountOf(
+  raw: RawUnit,
+  checkedPlans: RawPaymentPlan[],
+  currency: 'EGP' | 'USD',
+): {
+  offer: CashOffer | null;
+  reasons: string[];
+  listedPriceFix: number | null;
+  discountText: string | null;
+} {
+  const reasons: string[] = [];
+  const planChecks: { offer: CashOffer; discountText: string | null; fix: number | null }[] = [];
+  const planDiscounts = new Set<string>();
+  checkedPlans.forEach((plan, i) => {
+    const after =
+      plan.price_after_discount ?? (plan.cash_discount !== null ? plan.plan_price : null);
+    if (plan.cash_discount === null && plan.price_before_discount === null && after === null) {
+      return;
+    }
+    // Only a plan that says it is about a discount is checked: a plan total
+    // alone ("plan_price") is not a cash price.
+    if (plan.cash_discount === null && plan.price_after_discount === null) return;
+    const name = plan.label?.trim() ? `Plan "${plan.label.trim()}"` : `Plan ${i + 1}`;
+    const checked = checkCashDiscount(
+      { price: raw.price, before: plan.price_before_discount, discount: plan.cash_discount, after },
+      { currency, who: `${name}: cash discount` },
+    );
+    reasons.push(...checked.reasons);
+    if (plan.cash_discount) planDiscounts.add(normalizeName(plan.cash_discount));
+    if (checked.offer) {
+      planChecks.push({
+        offer: checked.offer,
+        discountText: plan.cash_discount,
+        fix: checked.listedPriceFix,
+      });
+    }
+  });
+  const unitSays =
+    raw.cash_discount !== null ||
+    raw.price_before_discount !== null ||
+    raw.price_after_discount !== null;
+  // The prompt asks the model to copy the first plan's discount onto the unit
+  // too; that copy is the same discount, so it is not checked (or reported) twice.
+  const sameAsPlan =
+    raw.cash_discount !== null && planDiscounts.has(normalizeName(raw.cash_discount));
+  if (unitSays && !sameAsPlan) {
+    const checked = checkCashDiscount(
+      {
+        price: raw.price,
+        before: raw.price_before_discount,
+        discount: raw.cash_discount,
+        after: raw.price_after_discount,
+      },
+      { currency },
+    );
+    return {
+      offer: checked.offer,
+      reasons: [...checked.reasons, ...reasons],
+      listedPriceFix: checked.listedPriceFix,
+      discountText: raw.cash_discount,
+    };
+  }
+  const [first] = planChecks;
+  return {
+    offer: first?.offer ?? null,
+    reasons,
+    listedPriceFix: first?.fix ?? null,
+    discountText: first?.discountText ?? raw.cash_discount,
+  };
+}
+
+/**
  * Turns one raw unit from the model into a normalized unit. Every number,
  * currency and calculation happens here, in code (build plan, rule 4).
  * Confidence and review reasons are computed here too, from which fields
@@ -301,6 +390,8 @@ export function normalizeUnit(input: RawUnit, ctx: NormalizeContext): Unit {
   const planned = normalizePlans(raw.payment_plans, {
     sourceText: ctx.sourceText,
     unitCurrency: priceCurrency,
+    unitPrice:
+      minPrice !== null && (maxPrice === null || maxPrice === minPrice) ? toMinor(minPrice) : null,
   });
   reasons.push(...planned.reasons);
   const paymentPlans: PaymentPlan[] = planned.plans;
@@ -312,6 +403,13 @@ export function normalizeUnit(input: RawUnit, ctx: NormalizeContext): Unit {
         count: firstPlan.installmentsCount,
       }
     : parseInstallments(raw.installments);
+  if (!firstPlan && raw.installments) {
+    const problem = parseInstallments(raw.installments).problem;
+    if (problem) reasons.push(problem);
+    if (installments.years !== null && installments.frequency === null) {
+      reasons.push('How often installments are paid (monthly, quarterly...) is not written');
+    }
+  }
 
   // 5. Down payment: percent for the template, amount kept when stated.
   const down = firstPlan
@@ -339,9 +437,27 @@ export function normalizeUnit(input: RawUnit, ctx: NormalizeContext): Unit {
       : maintenanceParsed.percent !== null
         ? '%'
         : detectCurrency(raw.maintenance);
-  const discountText = firstPlan ? (planned.checked[0]?.cash_discount ?? null) : raw.cash_discount;
+  const cash = cashDiscountOf(raw, planned.checked, priceCurrency);
+  reasons.push(...cash.reasons);
+  if (cash.listedPriceFix !== null) {
+    minPrice = cash.listedPriceFix;
+    maxPrice = cash.listedPriceFix;
+  }
+  const offer = cash.offer;
+  const discountText = cash.discountText;
   const discount = parsePercentOrAmount(discountText);
-  const cashDiscount = discount.percent ?? discount.amount;
+  // The template's cash discount: as written (percent, else amount); when the
+  // message gives only the prices before and after, the percent worked out
+  // from them.
+  const writtenDiscount = discount.percent ?? discount.amount;
+  const cashDiscount =
+    writtenDiscount ?? (offer?.computed.includes('discount') ? offer.discountPercent : null);
+  const discountType =
+    discount.percent !== null || (writtenDiscount === null && cashDiscount !== null)
+      ? 'Percentage'
+      : discount.amount !== null
+        ? 'Fixed amount'
+        : null;
 
   // 7. Entities (see entityOutcome).
   const entities = entityOutcome(raw, ctx);
@@ -405,9 +521,8 @@ export function normalizeUnit(input: RawUnit, ctx: NormalizeContext): Unit {
     maintenance,
     maintenanceCurrency,
     cashDiscount,
-    cashDiscountCurrency: discount.amount !== null ? detectCurrency(discountText) : null,
-    cashDiscountType:
-      discount.percent !== null ? 'Percentage' : discount.amount !== null ? 'Fixed amount' : null,
+    cashDiscountCurrency: discountType === 'Fixed amount' ? detectCurrency(discountText) : null,
+    cashDiscountType: discountType,
     downPayment,
     installmentsCount: installments.count,
     bedrooms: parseCount(raw.bedrooms),
@@ -425,6 +540,7 @@ export function normalizeUnit(input: RawUnit, ctx: NormalizeContext): Unit {
     extras: {
       written,
       priceFactor,
+      ...(offer ? { cashOffer: offer } : {}),
       ...(Object.keys(unmatched).length ? { unmatched } : {}),
       ...(Object.keys(suggested).length ? { suggested } : {}),
     },

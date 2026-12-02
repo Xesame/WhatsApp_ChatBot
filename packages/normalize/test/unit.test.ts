@@ -35,6 +35,8 @@ const blank: RawUnit = {
   down_payment: null,
   installments: null,
   cash_discount: null,
+  price_before_discount: null,
+  price_after_discount: null,
   payment_plans: [],
   notes: null,
   evidence: { project: null, unit_type: null, area: null, price: null },
@@ -391,6 +393,8 @@ describe('payment plans on a unit', () => {
     installments: null,
     plan_price: null,
     cash_discount: null,
+    price_before_discount: null,
+    price_after_discount: null,
     notes: null,
   };
   const text = `${MESSAGE} خطة 1: مقدم 20% على 5 سنين شهري. خطة 2: مقدم 5% كاش خصم 12%`;
@@ -414,7 +418,10 @@ describe('payment plans on a unit', () => {
       installmentYears: 5,
       installmentFrequency: 'monthly',
       installmentsCount: 60,
-      cashDiscount: null,
+      // The cash discount of the second plan is kept (it used to be lost
+      // because only the first plan was read).
+      cashDiscount: 12,
+      cashDiscountType: 'Percentage',
     });
   });
 

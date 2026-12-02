@@ -15,6 +15,9 @@ import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 /** The review reason when a price changes but the message states no plans. */
 export const PLANS_CHECK_REASON = 'Price changed; check the payment plans';
 
+/** The review reason when a price changes but the message states no cash discount. */
+export const DISCOUNT_CHECK_REASON = 'Price changed; check the cash discount';
+
 type PlanRow = typeof unitPaymentPlans.$inferSelect;
 
 const toPlan = (row: PlanRow): PaymentPlan => ({

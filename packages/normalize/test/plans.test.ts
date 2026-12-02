@@ -9,6 +9,8 @@ const blankPlan: RawPaymentPlan = {
   installments: null,
   plan_price: null,
   cash_discount: null,
+  price_before_discount: null,
+  price_after_discount: null,
   notes: null,
 };
 const plan = (fields: Partial<RawPaymentPlan>): RawPaymentPlan => ({ ...blankPlan, ...fields });
@@ -68,7 +70,16 @@ describe('normalizePlans', () => {
       }),
     ];
     const { plans, reasons } = normalizePlans(raw, ctx(VELORIA));
-    expect(reasons).toEqual([]);
+    // Veloria never says how many years the installments run: asked, not guessed.
+    expect(reasons).toEqual([
+      'Number of installment years is not written: Plan "0% DP", Plan "10% DP", Plan "15% DP", Plan "20% DP", Plan "30% DP"',
+    ]);
+    // With the unit's price, Review also gets what the amounts suggest.
+    const hinted = normalizePlans(raw, { ...ctx(VELORIA), unitPrice: 395_200_000 });
+    expect(hinted.reasons).toEqual([
+      'Number of installment years is not written: Plan "0% DP" (the amounts suggest about 6.5 years), Plan "10% DP" (the amounts suggest about 8.5 years), Plan "15% DP" (the amounts suggest about 9.5 years), Plan "20% DP" (the amounts suggest about 10.5 years), Plan "30% DP" (the amounts suggest about 12.5 years)',
+    ]);
+    expect(hinted.plans.every((p) => p.installmentYears === null)).toBe(true);
     expect(plans).toHaveLength(5);
     expect(
       plans.map((p) => [

@@ -15,6 +15,11 @@ export interface PlanContext {
   sourceText: string;
   /** The currency to assume when a plan's phrases name none. */
   unitCurrency: 'EGP' | 'USD';
+  /**
+   * The unit's single price (minor units), when it has one, to estimate how
+   * long a plan with no written length runs. Only shown as a hint in Review.
+   */
+  unitPrice?: number | null;
 }
 
 /** The phrases a plan copies from the message (all checked against the message). */
@@ -25,6 +30,8 @@ const PLAN_PHRASES = [
   'installments',
   'plan_price',
   'cash_discount',
+  'price_before_discount',
+  'price_after_discount',
 ] as const satisfies readonly (keyof RawPaymentPlan)[];
 
 const toMinor = (major: number | null) => (major === null ? null : Math.round(major * 100));
@@ -93,6 +100,10 @@ export function normalizePlans(
   const reasons: string[] = [];
   const plans: PaymentPlan[] = [];
   const checked: RawPaymentPlan[] = [];
+  // Plans whose installments miss how often they are paid, or for how long
+  // (Hassan, 2 Dec: these must be asked, never guessed). One reason each.
+  const noFrequency: string[] = [];
+  const noLength: string[] = [];
 
   for (const input of rawPlans) {
     const raw: RawPaymentPlan = { ...input };
@@ -122,19 +133,40 @@ export function normalizePlans(
     // Read the same way with or without a percent, so a length ("على 8 سنين")
     // never becomes the amount.
     const downAmount = firstAmount(raw.down_payment);
+    // The length and frequency are read from the installments phrase first,
+    // then from the amount ("Quarterly: 104,612") and the label ("خطة 8 سنين").
     const installment = parseInstallments(raw.installments);
-    const frequency = installment.frequency ?? parseInstallments(raw.installment_amount).frequency;
-    const years = installment.years;
+    const fromAmount = parseInstallments(raw.installment_amount);
+    const fromLabel = parseInstallments(raw.label);
+    const frequency = installment.frequency ?? fromAmount.frequency ?? fromLabel.frequency;
+    const years = installment.years ?? fromLabel.years;
     const count =
-      installment.count ??
-      (years !== null && frequency ? Math.round(years * PAYMENTS_PER_YEAR[frequency]) : null);
+      installment.count !== null && installment.frequency !== null
+        ? installment.count
+        : years !== null && frequency
+          ? Math.round(years * PAYMENTS_PER_YEAR[frequency])
+          : installment.count;
+    const name = raw.label?.trim() ? `Plan "${raw.label.trim()}"` : `Plan ${plans.length + 1}`;
+    for (const problem of [installment.problem, fromAmount.problem]) {
+      if (problem) reasons.push(`${name}: ${problem}`);
+    }
+    if (
+      installment.frequency !== null &&
+      fromAmount.frequency !== null &&
+      installment.frequency !== fromAmount.frequency
+    ) {
+      reasons.push(
+        `${name}: installments say ${installment.frequency} but the amount says ${fromAmount.frequency}`,
+      );
+    }
     const installmentAmount = toMinor(firstAmount(raw.installment_amount));
     const discount = parsePercentOrAmount(raw.cash_discount);
-    const hasDiscount = discount.percent !== null || discount.amount !== null;
+    const hasDiscount =
+      discount.percent !== null || discount.amount !== null || raw.price_after_discount !== null;
     const cashLabel = raw.label !== null && /(cash|كاش|نقد)/i.test(raw.label);
     const noInstallment = installmentAmount === null && count === null && years === null;
 
-    plans.push({
+    const plan: PaymentPlan = {
       position: plans.length,
       label: raw.label?.trim() || null,
       downPaymentPercent:
@@ -145,17 +177,56 @@ export function normalizePlans(
       installmentsCount: count !== null && count > 0 ? count : null,
       // A plan "over 0 years" has no length; the column needs a positive number.
       installmentYears: years !== null && years > 0 && years <= 30 ? years : null,
-      planPrice: toMinor(firstAmount(raw.plan_price)),
+      // A cash plan's total is its price after the discount, when only that is written.
+      planPrice: toMinor(firstAmount(raw.plan_price ?? raw.price_after_discount)),
       cash: noInstallment && (hasDiscount || cashLabel),
       notes: raw.notes?.trim().slice(0, 300) || null,
       currency: currencyOf(
         [raw.down_payment, raw.installment_amount, raw.plan_price],
         ctx.unitCurrency,
       ),
-    });
+    };
+    if (!plan.cash && (installmentAmount !== null || years !== null || frequency !== null)) {
+      if (frequency === null) noFrequency.push(name);
+      if (plan.installmentYears === null && plan.installmentsCount === null) {
+        const estimate = estimateYears(plan, ctx.unitPrice ?? null);
+        noLength.push(
+          estimate === null ? name : `${name} (the amounts suggest about ${estimate} years)`,
+        );
+      }
+    }
+    plans.push(plan);
     checked.push(raw);
   }
+  if (noFrequency.length > 0) {
+    reasons.push(
+      `How often installments are paid (monthly, quarterly...) is not written: ${noFrequency.join(', ')}`,
+    );
+  }
+  if (noLength.length > 0) {
+    reasons.push(`Number of installment years is not written: ${noLength.join(', ')}`);
+  }
   return { plans, reasons, checked };
+}
+
+/**
+ * How many years a plan with equal installments would take to pay off, from
+ * its price, down payment and installment amount, rounded to half a year.
+ * Only a hint for the reviewer (never stored): plans often add delivery or
+ * yearly payments. Null when the amounts are missing or the answer is odd.
+ */
+export function estimateYears(plan: PaymentPlan, unitPrice: number | null): number | null {
+  const price = plan.planPrice ?? unitPrice;
+  if (price === null || plan.installmentAmount === null || plan.installmentFrequency === null) {
+    return null;
+  }
+  const down =
+    plan.downPaymentAmount ??
+    (plan.downPaymentPercent !== null ? (price * plan.downPaymentPercent) / 100 : null);
+  if (down === null || plan.installmentAmount <= 0) return null;
+  const payments = (price - down) / plan.installmentAmount;
+  const years = Math.round((payments / PAYMENTS_PER_YEAR[plan.installmentFrequency]) * 2) / 2;
+  return years >= 1 && years <= 15 ? years : null;
 }
 
 /** What the plan costs per month, in minor units; null without an amount or frequency. */

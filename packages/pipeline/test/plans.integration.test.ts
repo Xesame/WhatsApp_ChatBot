@@ -12,6 +12,7 @@ import {
   currentPlansFor,
   exportUnits,
   PLANS_CHECK_REASON,
+  DISCOUNT_CHECK_REASON,
   retract,
   type ApplyInput,
 } from '../src/index.ts';
@@ -247,6 +248,54 @@ describe.skipIf(!testDatabaseUrl)('payment plans (real Postgres)', () => {
     expect(PLANS_CHECK_REASON).toBe('Price changed; check the payment plans');
     // The plans stay visible.
     expect(await plansOf(only?.id ?? 0)).toEqual([0, 10, 15]);
+  });
+
+  it('keeps the newest cash discount, and asks for a check when only the price changes', async () => {
+    const offer = (before: number, after: number) => ({
+      currency: 'EGP',
+      priceBefore: before,
+      discountPercent: 10,
+      discountAmount: before - after,
+      priceAfter: after,
+      computed: ['priceAfter'],
+    });
+    await apply(await post('2026-11-01T10:00:00Z', { waMessageId: 'CASH' }), 'listing', [
+      unit({
+        cashDiscount: 10,
+        cashDiscountType: 'Percentage',
+        extras: { cashOffer: offer(950_000_000, 855_000_000) },
+      }),
+    ]);
+    await apply(await post('2026-11-03T10:00:00Z'), 'listing', [
+      unit({
+        minPrice: 1_000_000_000,
+        maxPrice: 1_000_000_000,
+        cashDiscount: 10,
+        cashDiscountType: 'Percentage',
+        extras: { cashOffer: offer(1_000_000_000, 900_000_000) },
+      }),
+    ]);
+    let [only] = await allUnits();
+    expect((only?.extras as { cashOffer?: unknown }).cashOffer).toEqual(
+      offer(1_000_000_000, 900_000_000),
+    );
+    expect(only?.reviewReasons).toEqual([]);
+
+    const reply = await post('2026-11-05T10:00:00Z', { quotedWaMessageId: 'CASH' });
+    await apply(reply, 'price_update', [
+      unit({
+        projectId: null,
+        unitType: null,
+        minArea: null,
+        maxArea: null,
+        minPrice: 1_100_000_000,
+        maxPrice: 1_100_000_000,
+      }),
+    ]);
+    [only] = await allUnits();
+    expect(only?.needsReview).toBe(true);
+    expect(only?.reviewReasons).toContain(DISCOUNT_CHECK_REASON);
+    expect(DISCOUNT_CHECK_REASON).toBe('Price changed; check the cash discount');
   });
 
   it('does not ask for a check when the new price comes with its plans, or the plans have no amounts', async () => {

@@ -11,7 +11,13 @@ import {
 import { isLearnedPriceReason, type WrittenNames } from '@reb/normalize';
 import type { MessageIntent, Unit } from '@reb/schema';
 import { and, desc, eq, inArray, max, min, ne, sql } from 'drizzle-orm';
-import { currentPlans, PLANS_CHECK_REASON, plansHaveAmounts, writePlans } from './plans.ts';
+import {
+  currentPlans,
+  DISCOUNT_CHECK_REASON,
+  PLANS_CHECK_REASON,
+  plansHaveAmounts,
+  writePlans,
+} from './plans.ts';
 
 type UnitRow = typeof units.$inferSelect;
 type Role = (typeof unitSources.$inferInsert)['role'];
@@ -332,8 +338,16 @@ async function merge(
   const oldExtras = existing.extras as Record<string, unknown>;
   const oldWritten = (oldExtras as { written?: Partial<WrittenNames> }).written;
   const newWritten = (incoming.extras as { written?: Partial<WrittenNames> } | undefined)?.written;
+  // The cash discount (price before, discount, price after) follows the
+  // newest message that states one, like the price. A newer price with no
+  // discount stated leaves the old one, but asks Review to check it: the
+  // price after the discount was worked out from the old price.
+  const incomingOffer = (incoming.extras as { cashOffer?: unknown } | undefined)?.cashOffer;
+  const checkDiscount =
+    changed && isNewest && priceMoved && incomingOffer === undefined && 'cashOffer' in oldExtras;
   const extras = {
     ...oldExtras,
+    ...(incomingOffer !== undefined && isNewest ? { cashOffer: incomingOffer } : {}),
     ...(oldWritten || newWritten
       ? {
           written: {
@@ -356,6 +370,7 @@ async function merge(
       ...existing.reviewReasons,
       ...incomingReasons,
       ...(checkPlans ? [PLANS_CHECK_REASON] : []),
+      ...(checkDiscount ? [DISCOUNT_CHECK_REASON] : []),
     ]),
   ];
   await tx
@@ -368,7 +383,7 @@ async function merge(
       firstSeenAt: sql`least(${units.firstSeenAt}, ${sentAt.toISOString()}::timestamptz)`,
       lastSeenAt: sql`greatest(${units.lastSeenAt}, ${sentAt.toISOString()}::timestamptz)`,
       extractionRunId: input.extractionRunId ?? existing.extractionRunId,
-      needsReview: existing.needsReview || incomingFlags || checkPlans,
+      needsReview: existing.needsReview || incomingFlags || checkPlans || checkDiscount,
       reviewReasons: reasons,
       extras,
       confidence: Math.max(existing.confidence, incoming.confidence ?? 0),

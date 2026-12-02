@@ -18,6 +18,15 @@ import { CATEGORIES, FINISHING_SPECS, UNIT_TYPES } from './enums.ts';
 const raw = (description: string) => z.string().nullable().describe(description);
 
 /**
+ * A phrase added after recordings and stored model answers already existed.
+ * The model is still told to fill it (it is listed as required in the JSON
+ * schema the model sees), but an older answer without it reads as null
+ * instead of failing. `jsonSchemaFor` removes the `default` keyword, which
+ * some providers reject.
+ */
+const addedRaw = (description: string) => z.string().nullable().default(null).describe(description);
+
+/**
  * One payment plan as the message wrote it. Plans differ by down payment and
  * installment, so a unit may have several. Every field is a copied phrase;
  * code in @reb/normalize turns them into numbers.
@@ -32,9 +41,17 @@ export const rawPaymentPlanSchema = z.strictObject({
     'Installment duration phrase as written, e.g. "Rest over 10 Years", "على 8 سنين ربع سنوي"',
   ),
   plan_price: raw(
-    'A total that applies only to this plan, as written, e.g. "Total after discount: 6,968,250"',
+    'A total that applies only to this plan (not a price after a cash discount), as written, e.g. "Installment price: 7,500,000"',
   ),
-  cash_discount: raw('Cash discount phrase of this plan as written, e.g. "خصم 15% كاش"'),
+  cash_discount: raw(
+    'Cash discount of this plan as written: the percent or amount only, e.g. "خصم 15% كاش", "Discount 1,200,000"',
+  ),
+  price_before_discount: addedRaw(
+    'Price before this plan\'s cash discount, as written, e.g. "السعر 10,000,000"; null when not written',
+  ),
+  price_after_discount: addedRaw(
+    'Price after this plan\'s cash discount, as written, e.g. "Total after discount: 6,968,250", "بعد الخصم 8.5 مليون"; null when not written',
+  ),
   notes: raw('Short English note about this plan, e.g. "Equal installments"'),
 });
 
@@ -63,7 +80,15 @@ export const rawUnitSchema = z.strictObject({
   maintenance: raw('Maintenance phrase as written, e.g. "8%", "200 ألف"'),
   down_payment: raw('Down payment phrase as written, e.g. "10%", "مقدم 500 ألف"'),
   installments: raw('Installment plan phrase as written, e.g. "على 8 سنين ربع سنوي"'),
-  cash_discount: raw('Cash discount phrase as written, e.g. "خصم 15% كاش"'),
+  cash_discount: raw(
+    'Cash discount phrase as written: the percent or amount only, e.g. "خصم 15% كاش", "خصم كاش 1.5 مليون"',
+  ),
+  price_before_discount: addedRaw(
+    'When there is a cash discount: the price before the discount, as written, e.g. "السعر 10 مليون"; null when not written',
+  ),
+  price_after_discount: addedRaw(
+    'When there is a cash discount: the price after the discount, as written, e.g. "بعد الخصم 8.5 مليون", "Cash price 8,500,000"; null when not written',
+  ),
   payment_plans: z
     .array(rawPaymentPlanSchema)
     .describe(
@@ -130,5 +155,16 @@ export type EnglishNameResult = z.infer<typeof englishNameResultSchema>;
 export function jsonSchemaFor(schema: z.ZodType): Record<string, unknown> {
   const json = z.toJSONSchema(schema, { target: 'draft-7' }) as Record<string, unknown>;
   delete json.$schema;
-  return json;
+  return withoutDefaults(json) as Record<string, unknown>;
+}
+
+/** Removes every `default` keyword (see `addedRaw`): the model must always answer. */
+function withoutDefaults(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(withoutDefaults);
+  if (node === null || typeof node !== 'object') return node;
+  return Object.fromEntries(
+    Object.entries(node)
+      .filter(([key]) => key !== 'default')
+      .map(([key, value]) => [key, withoutDefaults(value)]),
+  );
 }

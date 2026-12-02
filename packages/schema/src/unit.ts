@@ -43,6 +43,22 @@ export const paymentPlanSchema = z.object({
   currency: z.enum(['EGP', 'USD']),
 });
 
+/**
+ * A cash discount as checked in code (@reb/normalize `checkCashDiscount`):
+ * the price before the discount, the discount as a percent and an amount,
+ * and the price after it, all in minor units. `computed` names the values
+ * the message did not write and code worked out from the other two.
+ * Kept on the unit's extras (`extras.cashOffer`) and on each plan's.
+ */
+export const cashOfferSchema = z.object({
+  currency: z.enum(['EGP', 'USD']),
+  priceBefore: money.nullable(),
+  discountPercent: z.number().nullable(),
+  discountAmount: money.nullable(),
+  priceAfter: money.nullable(),
+  computed: z.array(z.enum(['priceBefore', 'discount', 'priceAfter'])),
+});
+
 /** What Review may send for a unit's plans: at most 12, each a valid plan. */
 export const editablePlansSchema = z.array(paymentPlanSchema).max(12);
 
@@ -100,4 +116,5 @@ export const unitSchema = z.object({
 });
 
 export type PaymentPlan = z.infer<typeof paymentPlanSchema>;
+export type CashOffer = z.infer<typeof cashOfferSchema>;
 export type Unit = z.infer<typeof unitSchema>;

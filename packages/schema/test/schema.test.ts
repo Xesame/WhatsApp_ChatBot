@@ -270,6 +270,8 @@ describe('LLM JSON schema', () => {
       'label',
       'notes',
       'plan_price',
+      'price_after_discount',
+      'price_before_discount',
     ]);
   });
 });

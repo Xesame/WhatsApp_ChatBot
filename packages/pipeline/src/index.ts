@@ -74,6 +74,7 @@ export {
   currentPlans,
   currentPlansFor,
   PLANS_CHECK_REASON,
+  DISCOUNT_CHECK_REASON,
   plansHaveAmounts,
   writePlans,
 } from './plans.ts';
