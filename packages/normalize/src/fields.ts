@@ -1,4 +1,4 @@
-import { parseAmounts } from './numbers.ts';
+import { WORD_NUMBERS } from './numbers.ts';
 import { toAsciiDigits } from './text.ts';
 
 /** Everything below is pure: phrase in, value out, with a test for each rule. */
@@ -50,8 +50,14 @@ export type Frequency = 'monthly' | 'quarterly' | 'semi-annual' | 'annual';
 export interface Installments {
   years: number | null;
   frequency: Frequency | null;
-  /** years × payments per year, or a stated number of monthly installments. */
+  /** years × payments per year, or a stated number of installments. */
   count: number | null;
+  /**
+   * Why the phrase can't be trusted as read, in plain English, or null.
+   * Shown in Review: two different frequencies, a count that doesn't fit
+   * the years, or a frequency the template can't hold ("every 2 months").
+   */
+  problem: string | null;
 }
 
 const PER_YEAR: Record<Frequency, number> = {
@@ -61,48 +67,143 @@ const PER_YEAR: Record<Frequency, number> = {
   annual: 1,
 };
 
-function frequencyOf(t: string): Frequency | null {
-  // Order matters: "ربع سنوي" and "نص سنوي" also contain "سنوي".
-  if (/(ربع\s*سنو|quarter|كل\s*3\s*(شهور|اشهر|أشهر))/.test(t)) return 'quarterly';
-  if (
-    /(نص\s*سنو|نصف\s*سنو|semi|half[-\s]*year|biannual|bi-annual|كل\s*6\s*(شهور|اشهر|أشهر))/.test(t)
-  ) {
-    return 'semi-annual';
+const MONTH_WORD = '(?:شهور|شهر|اشهر|أشهر|months?)';
+
+/**
+ * Every payment frequency a phrase names, in the order of the checks.
+ * Order matters: "ربع سنوي" and "نص سنوي" also contain "سنوي", and
+ * "quarterly" must not also count as "monthly".
+ */
+function frequenciesOf(t: string): Frequency[] {
+  const found: Frequency[] = [];
+  let rest = t;
+  const take = (pattern: RegExp, frequency: Frequency) => {
+    if (pattern.test(rest)) {
+      found.push(frequency);
+      rest = rest.replace(new RegExp(pattern.source, 'gu'), ' ');
+    }
+  };
+  take(
+    new RegExp(`(ربع\\s*سن|quarter|(?:كل|every)\\s*(?:3|three|تلات|ثلاث)\\s*${MONTH_WORD})`, 'u'),
+    'quarterly',
+  );
+  take(
+    new RegExp(
+      `(نص\\s*سن|نصف\\s*سن|semi[-\\s]*annual(?:ly)?|semi|half[-\\s]*year|bi-?annual|(?:كل|every)\\s*(?:6|six|ست)\\s*${MONTH_WORD})`,
+      'u',
+    ),
+    'semi-annual',
+  );
+  take(/(شهر[يى](?!ن)|monthly|per\s*month|(?:كل|every)\s*(?:شهر|month)(?![\p{L}]))/u, 'monthly');
+  take(/(سنو[يى]|annual|yearly|per\s*year|(?:كل|every)\s*(?:سن[ةه]|year)(?![\p{L}]))/u, 'annual');
+  return found;
+}
+
+/** "كل شهرين" / "every 2 months": paid on a cycle the template has no word for. */
+const OTHER_CYCLE = new RegExp(
+  `(كل\\s*شهرين|(?:كل|every)\\s*(?:2|4|5|two|four|five)\\s*${MONTH_WORD}|every\\s*other\\s*month)`,
+  'u',
+);
+
+const YEAR_WORD = '(?:سنين|سنوات|سنه|سنة|سنتين|years?|yrs?|y(?![\\p{L}]))';
+const HALF_AFTER = /^\s*(?:و\s*(?:نص|نصف)|and\s*a\s*half|&\s*(?:a\s*)?half|½)/u;
+
+/**
+ * Number words before a year or month word become digits: "تمن سنين" →
+ * "8 سنين", "eight years" → "8 years", so the rest only reads digits.
+ */
+function wordsToDigits(t: string): string {
+  return t.replace(
+    new RegExp(
+      `(?<![\\p{L}])(\\p{L}+)(\\s*)(?=${YEAR_WORD}|${MONTH_WORD}|(?:قسط|اقساط|أقساط|installments?))`,
+      'gu',
+    ),
+    (whole, word: string, space: string) => {
+      const n = WORD_NUMBERS[word];
+      return n === undefined ? whole : `${n}${space}`;
+    },
+  );
+}
+
+/**
+ * How long the installments run, in years, or null. "8 سنين", "10-year",
+ * "8Y", "تمن سنين", "3 سنين ونص" (3.5), "سنة ونص" (1.5), "سنتين" (2).
+ */
+function yearsIn(t: string): number | null {
+  const digits = new RegExp(`(\\d+(?:\\.\\d+)?)\\s*-?\\s*${YEAR_WORD}`, 'u').exec(t);
+  if (digits?.[1]) {
+    const after = t.slice(digits.index + digits[0].length);
+    return Number(digits[1]) + (HALF_AFTER.test(after) ? 0.5 : 0);
   }
-  if (/(شهر[يى]|monthly|month)/.test(t)) return 'monthly';
-  if (/(سنو[يى]|annual|yearly)/.test(t)) return 'annual';
+  const two = /سنتين/u.exec(t);
+  if (two) return 2 + (HALF_AFTER.test(t.slice(two.index + two[0].length)) ? 0.5 : 0);
+  const one = /(?:^|[^\p{L}])(?:سن[ةه]|year)(?![\p{L}])/u.exec(t);
+  if (one && HALF_AFTER.test(t.slice(one.index + one[0].length))) return 1.5;
+  if (/(سن[ةه]\s*واحد[ةه]|one\s*year)/u.test(t)) return 1;
   return null;
 }
 
 /**
- * "8 years quarterly" → 8 years × 4 = 32; "على 7 سنين" → 7 years, count
- * unknown; "96 شهر" → 96 monthly installments over 8 years. The count is
- * always computed here, never by the model.
+ * Reads an installment phrase. The count is always computed here, never by
+ * the model.
+ *   "8 years quarterly"          → 8 years × 4 = 32
+ *   "على 7 سنين"                 → 7 years, frequency and count unknown
+ *   "96 شهر"                     → 96 monthly installments over 8 years
+ *   "32 quarterly installments"  → 32 over 8 years
+ *   "تمن سنين كل 3 شهور"          → 8 years, quarterly, 32
+ *   "3 سنين ونص شهري"             → 3.5 years, monthly, 42
+ * A count stated next to years and a frequency is kept only when it fits;
+ * otherwise `problem` says so (and the computed count is used).
  */
 export function parseInstallments(text: string | null | undefined): Installments {
-  if (!text) return { years: null, frequency: null, count: null };
-  const t = toAsciiDigits(text.toLowerCase()).replace(/٫/g, '.');
-  const frequency = frequencyOf(t);
-
-  const months = /(\d+)\s*(شهر|اشهر|أشهر|months?)(?!\s*ي)/.exec(t);
-  const years = /(\d+(?:\.\d+)?)\s*(سنين|سنوات|سنه|سنة|سنتين|years?|yrs?|y\b)/.exec(t);
-  const twoYears = /سنتين/.test(t) && !years;
-
-  if (months?.[1] && !years && !/كل\s*\d+\s*(شهر|اشهر|أشهر)/.test(t)) {
-    const count = Number(months[1]);
-    return { years: count / 12, frequency: 'monthly', count };
+  if (!text) return { years: null, frequency: null, count: null, problem: null };
+  const t = wordsToDigits(toAsciiDigits(text.toLowerCase()).replace(/٫/g, '.'));
+  const frequencies = [...new Set(frequenciesOf(t))];
+  const problems: string[] = [];
+  if (frequencies.length > 1) {
+    problems.push(`Installments name more than one frequency (${frequencies.join(', ')})`);
   }
-  const y = years?.[1] ? Number(years[1]) : twoYears ? 2 : null;
-  if (y === null) {
-    // "5 أقساط" style: a count with no duration.
-    const [first] = parseAmounts(t);
-    return {
-      years: null,
-      frequency,
-      count: /(قسط|اقساط|أقساط|installments?)/.test(t) && first ? first.value : null,
-    };
+  if (OTHER_CYCLE.test(t)) {
+    problems.push(`Installments are paid on a cycle with no matching frequency ("${text.trim()}")`);
   }
-  return { years: y, frequency, count: frequency ? Math.round(y * PER_YEAR[frequency]) : null };
+  let frequency: Frequency | null = frequencies.length === 1 ? (frequencies[0] ?? null) : null;
+
+  // "كل 3 شهور" is a cycle, not a length: it is not "over 3 months".
+  const cycle = new RegExp(`(?:كل|every)\\s*\\d+\\s*${MONTH_WORD}`, 'gu');
+  const withoutCycles = t.replace(cycle, ' ');
+  const months = new RegExp(`(\\d+)\\s*${MONTH_WORD}(?!\\s*ي)`, 'u').exec(withoutCycles);
+  let years = yearsIn(withoutCycles);
+  const countMatch = /(\d+)\s*(?:\p{L}+\s+)?(?:قسط|اقساط|أقساط|installments?)/u.exec(withoutCycles);
+  const statedCount = countMatch?.[1] ? Number(countMatch[1]) : null;
+
+  if (years === null && months?.[1]) {
+    // "96 شهر" / "over 36 months": a length in months. Monthly unless another frequency is named.
+    years = Number(months[1]) / 12;
+    if (frequency === null && frequencies.length === 0) frequency = 'monthly';
+  }
+  if (frequency === null && frequencies.length === 0 && years !== null && statedCount !== null) {
+    // "96 قسط على 8 سنين": 12 a year, so monthly.
+    const perYear = statedCount / years;
+    frequency = (Object.keys(PER_YEAR) as Frequency[]).find((f) => PER_YEAR[f] === perYear) ?? null;
+  }
+  if (years === null && statedCount !== null && frequency !== null) {
+    // "32 quarterly installments": the length follows from the count.
+    years = statedCount / PER_YEAR[frequency];
+  }
+  const computed =
+    years !== null && frequency !== null ? Math.round(years * PER_YEAR[frequency]) : null;
+  if (computed !== null && statedCount !== null && statedCount !== computed) {
+    problems.push(
+      `Installments say ${statedCount} payments, but ${years} years ${frequency} is ${computed}`,
+    );
+  }
+  const count = computed ?? (years === null ? statedCount : null);
+  return {
+    years: years === null ? null : Math.round(years * 100) / 100,
+    frequency,
+    count,
+    problem: problems.length > 0 ? problems.join('; ') : null,
+  };
 }
 
 const ORDINALS: Record<string, number> = {

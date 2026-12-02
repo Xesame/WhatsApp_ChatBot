@@ -52,8 +52,48 @@ describe('parseInstallments', () => {
     ['96 شهر', 8, 'monthly', 96],
     ['كل 3 شهور على 5 سنين', 5, 'quarterly', 20],
     ['سنتين', 2, null, null],
+    // Lengths written in words, with halves, or hyphenated.
+    ['تمن سنين ربع سنوي', 8, 'quarterly', 32],
+    ['على خمس سنوات شهري', 5, 'monthly', 60],
+    ['over eight years, quarterly', 8, 'quarterly', 32],
+    ['10-year plan, semi-annual installments', 10, 'semi-annual', 20],
+    ['3 سنين ونص اقساط شهرية', 3.5, 'monthly', 42],
+    ['سنة ونص', 1.5, null, null],
+    ['سنتين ونص ربع سنوي', 2.5, 'quarterly', 10],
+    ['8Y Quarterly', 8, 'quarterly', 32],
+    // Frequencies written as a cycle.
+    ['تقسيط على ٧ سنين كل ٣ شهور', 7, 'quarterly', 28],
+    ['every 6 months over 6 years', 6, 'semi-annual', 12],
+    ['equal installments every 3 months for 8 years', 8, 'quarterly', 32],
+    ['قسط كل سنة على 5 سنين', 5, 'annual', 5],
+    ['اقساط ربع سنوية', null, 'quarterly', null],
+    // A count with a frequency gives the length; a length in months keeps its frequency.
+    ['32 quarterly installments', 8, 'quarterly', 32],
+    ['120 قسط شهري', 10, 'monthly', 120],
+    ['over 36 months, quarterly', 3, 'quarterly', 12],
+    ['48 months', 4, 'monthly', 48],
+    // A count that fits the years and frequency.
+    ['28 قسط ربع سنوي على 7 سنين', 7, 'quarterly', 28],
   ])('%s', (input, years, frequency, count) => {
-    expect(parseInstallments(input)).toEqual({ years, frequency, count });
+    expect(parseInstallments(input)).toEqual({ years, frequency, count, problem: null });
+  });
+
+  it('flags two different frequencies instead of picking one', () => {
+    const parsed = parseInstallments('monthly or quarterly over 8 years');
+    expect(parsed).toMatchObject({ years: 8, frequency: null, count: null });
+    expect(parsed.problem).toBe('Installments name more than one frequency (quarterly, monthly)');
+  });
+
+  it('flags a stated count that does not fit the years and frequency', () => {
+    const parsed = parseInstallments('24 قسط ربع سنوي على 8 سنين');
+    expect(parsed).toMatchObject({ years: 8, frequency: 'quarterly', count: 32 });
+    expect(parsed.problem).toBe('Installments say 24 payments, but 8 years quarterly is 32');
+  });
+
+  it('flags a cycle the template has no frequency for (every 2 months)', () => {
+    const parsed = parseInstallments('كل شهرين على 4 سنين');
+    expect(parsed).toMatchObject({ years: 4, frequency: null, count: null });
+    expect(parsed.problem).toContain('no matching frequency');
   });
 });
 

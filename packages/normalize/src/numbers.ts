@@ -18,7 +18,7 @@ const MULTIPLIERS: [RegExp, number][] = [
   [/^(الف|ألف|آلاف|الاف|ألاف|الفين|ألفين|thousand|k|ك)$/, 1e3],
 ];
 
-const WORD_NUMBERS: Record<string, number> = {
+export const WORD_NUMBERS: Record<string, number> = {
   واحد: 1,
   واحده: 1,
   واحدة: 1,
@@ -68,6 +68,10 @@ const WORD_NUMBERS: Record<string, number> = {
   eight: 8,
   nine: 9,
   ten: 10,
+  eleven: 11,
+  twelve: 12,
+  fifteen: 15,
+  twenty: 20,
 };
 
 /** Words that stand for a number on their own: "مليونين" = 2,000,000. */
