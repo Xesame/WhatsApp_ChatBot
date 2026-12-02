@@ -116,6 +116,10 @@ Developers rarely offer one payment plan: a single price list can offer five (0%
 - **The operator can correct them**: edit, add or remove a plan, or clear them all, in the same review screen.
 - **Excel export**: the 26-column template is untouched; a second sheet lists every plan next to its unit.
 
+### Cash prices that add up, or a question instead of a guess
+
+A wrong cash price costs a broker the client's trust, so the system never takes one on faith. For every cash discount it reads three things separately: the price before the discount, the discount (percent or amount), and the price after it. When two are written it works out the third; when all three are written it checks that they add up (10,000,000 minus 15% must be 8,500,000, not 8,000,000). Installment plans are held to the same standard: the number of years and how often each payment falls due (monthly, quarterly, every six months, yearly) are read even when written in words ("تمن سنين", "every 3 months", "3 years and a half"). Anything missing, unclear or inconsistent is **not guessed**: the listing goes to the operator's review queue with a plain sentence saying exactly what to check. Spreadsheet price lists keep their percentages (Excel's hidden 0.15 is read as 15%). All of this is plain arithmetic in tested code, never the AI.
+
 ### 12. A dashboard firms can use, in Arabic or English (built, currently switched off)
 
 _Today the system feeds its owners' own customer-facing app through exports (Excel, CSV, JSON), and the site is used only by the owner and one partner. The firm dashboard described here is fully built and tested but hidden by one setting (`FIRM_DASHBOARD`); switching it on brings it back exactly as described, with nothing rebuilt._
