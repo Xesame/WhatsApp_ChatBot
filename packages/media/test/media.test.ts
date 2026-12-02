@@ -7,6 +7,8 @@ import {
   describeMedia,
   prepareImage,
   readPdf,
+  isPercentFormat,
+  percentText,
   readSpreadsheet,
   transcribeImage,
   type Transcription,
@@ -98,6 +100,49 @@ describe('readSpreadsheet', () => {
     expect(text).toBe(
       '[Sheet Prices]\nUnit | Area | Price\nشقة 3 غرف | 165 | 9800000\nTownhouse | 210 | 16500000',
     );
+  });
+
+  it('writes percent cells as the broker sees them (15%), not as 0.15', async () => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet('Offer');
+    sheet.addRow(['Unit', 'Price', 'Cash discount', 'Down payment', 'Years']);
+    const row = sheet.addRow(['Apartment 140 m', 9_800_000, 0.15, 0.075, 8]);
+    row.getCell(3).numFmt = '0%';
+    row.getCell(4).numFmt = '0.0%';
+    // A formula whose result is shown as a percent.
+    const formula = sheet.addRow(['Villa', 21_000_000, { formula: 'C2+0.05', result: 0.2 }]);
+    formula.getCell(3).numFmt = '0%';
+    // A "%" inside quotes is literal text in the format, not a percent.
+    const literal = sheet.addRow(['Note', 12]);
+    literal.getCell(2).numFmt = '0" % off"';
+    const text = await readSpreadsheet(Buffer.from(await workbook.xlsx.writeBuffer()));
+    expect(text).toBe(
+      [
+        '[Sheet Offer]',
+        'Unit | Price | Cash discount | Down payment | Years',
+        'Apartment 140 m | 9800000 | 15% | 7.5% | 8',
+        'Villa | 21000000 | 20%',
+        'Note | 12',
+      ].join('\n'),
+    );
+  });
+});
+
+describe('isPercentFormat / percentText', () => {
+  it.each([
+    ['0%', true],
+    ['0.00%', true],
+    ['#,##0', false],
+    ['0" %"', false],
+    [undefined, false],
+  ])('%s → %s', (format, expected) => {
+    expect(isPercentFormat(format)).toBe(expected);
+  });
+
+  it('rounds away float noise', () => {
+    expect(percentText(0.15)).toBe('15%');
+    expect(percentText(0.07)).toBe('7%');
+    expect(percentText(0.125)).toBe('12.5%');
   });
 });
 
