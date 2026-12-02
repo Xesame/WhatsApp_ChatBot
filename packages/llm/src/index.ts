@@ -28,7 +28,14 @@ export {
   type ProviderName,
 } from './models.ts';
 export { containsPersonalData, scrubPersonalData } from './privacy.ts';
-export { RateLimiter } from './rate-limit.ts';
+export {
+  estimateRequestTokens,
+  estimateTokens,
+  hasImages,
+  limitsFor,
+  type ModelLimits,
+} from './limits.ts';
+export { RateLimiter, TokenBudget, type TokenBooking } from './rate-limit.ts';
 export {
   canSearch,
   MAX_SOURCES,

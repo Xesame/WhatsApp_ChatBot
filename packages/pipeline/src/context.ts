@@ -16,8 +16,8 @@ export interface MessageContext {
   sourceText: string;
 }
 
-const MEDIA_HEADER = '[Text in the attached file]';
-const NEARBY_HEADER = '[Same sender, posted right before or after]';
+export const MEDIA_HEADER = '[Text in the attached file]';
+export const NEARBY_HEADER = '[Same sender, posted right before or after]';
 
 async function mediaText(db: Db, messageId: number): Promise<string | null> {
   const [file] = await db

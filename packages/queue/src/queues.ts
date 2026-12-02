@@ -10,8 +10,15 @@ import { z } from 'zod';
 export const jobPayloads = {
   /** A message (and its media, if any) is stored and ready for processing. */
   preprocess: z.object({ messageId: z.number().int().positive() }),
-  /** Read the text in a message's image, PDF or spreadsheet (Phase 3). */
-  transcribe: z.object({ messageId: z.number().int().positive() }),
+  /**
+   * Read the text in a message's image, PDF or spreadsheet (Phase 3).
+   * `waits`: times it already waited for the image model's free quota (a
+   * waiting image is queued again as a new job).
+   */
+  transcribe: z.object({
+    messageId: z.number().int().positive(),
+    waits: z.number().int().min(0).optional(),
+  }),
   /** Decide what the message is about: listing, price update, sold, or not relevant. */
   classify: z.object({ messageId: z.number().int().positive() }),
   /** Copy the units out of a message the classifier kept. */
@@ -57,7 +64,13 @@ export type JobPayload<Q extends QueueName> = z.infer<(typeof jobPayloads)[Q]>;
  */
 export const queueSettings: Record<
   QueueName,
-  { retryLimit: number; retryDelay: number; retryBackoff: boolean; retentionSeconds: number }
+  {
+    retryLimit: number;
+    retryDelay: number;
+    retryBackoff: boolean;
+    retentionSeconds: number;
+    expireInSeconds?: number;
+  }
 > = {
   preprocess: {
     retryLimit: 8,
@@ -77,7 +90,16 @@ export const queueSettings: Record<
   // Model calls: a failed call has already tried every model in the
   // fallback list, so wait longer before trying again (rate limits, outages).
   classify: { retryLimit: 6, retryDelay: 60, retryBackoff: true, retentionSeconds: 60 * 24 * 3600 },
-  extract: { retryLimit: 6, retryDelay: 60, retryBackoff: true, retentionSeconds: 60 * 24 * 3600 },
+  // A big Excel sheet is read in batches; on Groq's free tier (about 10 rows a
+  // minute) a 300-row sheet takes half an hour, so a job may run up to 3
+  // hours before it counts as stuck (the default is 15 minutes).
+  extract: {
+    retryLimit: 6,
+    retryDelay: 60,
+    retryBackoff: true,
+    retentionSeconds: 60 * 24 * 3600,
+    expireInSeconds: 3 * 3600,
+  },
   // A lookup fails only when no model got to search (quota, outage): wait
   // longer each time (about 1, 2, 4, 8 ... minutes) so the free quota is
   // not burned, 8 retries in all.

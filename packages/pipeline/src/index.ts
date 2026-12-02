@@ -13,11 +13,29 @@ export {
 } from './entities.ts';
 export { mightBeListing } from './prefilter.ts';
 export {
+  extractInBatches,
+  OUTPUT_TOKENS_PER_CALL,
+  OUTPUT_TOKENS_PER_ROW,
+  packRows,
+  parseSheetText,
+  renderBatch,
+  type BatchedOutcome,
+  type SheetText,
+} from './batches.ts';
+export {
   classify,
+  CLASSIFY_MAX_CHARS,
   extract,
+  PARTLY_READ,
   preprocess,
+  queueTranscribeLater,
   RetryableError,
   transcribe,
+  VISION_MAX_WAITS,
+  VISION_WAIT_SECONDS,
+  WAITING_FOR_VISION,
+  waitingForQuota,
+  type SheetProgress,
   type MediaSettings,
   runClassification,
   runExtraction,
