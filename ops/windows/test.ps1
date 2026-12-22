@@ -50,6 +50,11 @@ function Container([string]$Copy, [string]$Service) {
 function Sql([string]$Copy, [string]$Query) {
   "$(docker exec (Container $Copy 'postgres') psql -At -U reb -d reb -c $Query)".Trim()
 }
+function Remove-Images {
+  $ErrorActionPreference = 'Continue'
+  $images = @(docker images $id --format '{{.Repository}}:{{.Tag}}')
+  if ($images) { docker rmi -f $images 2>&1 | Out-Null }
+}
 function Running-Version([string]$Copy) { "$(docker exec (Container $Copy 'api') cat /version.txt)".Trim() }
 
 $watch = [Diagnostics.Stopwatch]::StartNew()
@@ -99,7 +104,7 @@ services:
   [IO.File]::WriteAllText((Join-Path $root 'production/.env'), "POSTGRES_PASSWORD=test-password`nCAPTURE_REPLICAS=1`n")
   [IO.File]::WriteAllText((Join-Path $root 'staging/.env'), "POSTGRES_PASSWORD=test-password`nCAPTURE_REPLICAS=0`n")
   @{
-    healthTimeoutSeconds = 15; whatsappAlertRounds = 2; backupsToKeep = 2; backupCopyDir = (Join-Path $root 'offsite')
+    healthTimeoutSeconds = 15; whatsappAlertRounds = 2; imageName = $id; backupsToKeep = 2; backupCopyDir = (Join-Path $root 'offsite')
     environments = @(
       @{ name = 'staging'; branch = 'release/staging'; project = "$id-staging"; url = 'http://staging'; backup = $false }
       @{ name = 'production'; branch = 'release/production'; project = "$id-production"; url = 'http://production'; backup = $true }
@@ -222,6 +227,8 @@ services:
   Reb stop production | Out-Null
   Reb update | Out-Null
   Check 'a stopped copy stays off' (-not (Container 'production' 'api'))
+  # As if someone cleaned up Docker while the copy was off.
+  Remove-Images
   Reb start production | Out-Null
   $out = Reb status
   Check 'start and status work' ($rebExit -eq 0 -and $out -match 'production: healthy' -and $out -match 'staging: healthy')
@@ -244,6 +251,7 @@ services:
     $networks = @(docker network ls -q --filter "label=com.docker.compose.project=$id-$copy")
     if ($networks) { docker network rm $networks | Out-Null }
   }
+  Remove-Images
   Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 }
 Write-Host "`n$([int]$watch.Elapsed.TotalSeconds) seconds, $($script:failures) failed"

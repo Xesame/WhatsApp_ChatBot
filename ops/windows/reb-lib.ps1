@@ -187,8 +187,10 @@ function Test-Docker {
 # the very image that was tested instead of building a new one.
 function Get-ImageName([string]$Sha) {
   $tree = @(Invoke-Git @('rev-parse', "$Sha`:") -Quiet)[-1]
-  return 'reb-release:t-' + $tree.Substring(0, 12)
+  return (Get-ImageFamily) + ':t-' + $tree.Substring(0, 12)
 }
+# Its own name in the test, so that cleaning up there never removes the real bot's images.
+function Get-ImageFamily { Get-Setting 'imageName' 'reb-release' }
 
 function New-Release([string]$Sha) {
   $directory = Get-ReleaseDir $Sha
@@ -218,9 +220,9 @@ function Remove-OldReleases {
     if ($directories -contains $directory.Name) { continue }
     Invoke-Git @('worktree', 'remove', '--force', $directory.FullName) -AllowFailure | Out-Null
   }
-  $all = Invoke-Program 'docker' @('images', 'reb-release', '--format', '{{.Repository}}:{{.Tag}}') -Quiet -AllowFailure
+  $all = Invoke-Program 'docker' @('images', (Get-ImageFamily), '--format', '{{.Repository}}:{{.Tag}}') -Quiet -AllowFailure
   foreach ($image in $all) {
-    if ($image -like 'reb-release:t-*' -and $images -notcontains $image) {
+    if ($image -like "$(Get-ImageFamily):t-*" -and $images -notcontains $image) {
       Invoke-Program 'docker' @('rmi', $image) -AllowFailure | Out-Null
     }
   }
@@ -270,6 +272,8 @@ function Stop-Apps($Environment, [string]$Sha) {
 
 # Everything except WhatsApp first; WhatsApp only once the rest is healthy.
 function Start-Release($Environment, [string]$Sha, [scriptblock]$BeforeWhatsApp) {
+  # Usually there already. If someone cleaned up Docker, this makes the image again.
+  New-Release $Sha
   $services = @(Get-ExpectedServices $Environment $Sha)
   $first = @($services | Where-Object { $_ -ne 'capture' })
   Invoke-Compose $Environment $Sha (@('up', '-d', '--no-build') + $first) | Out-Null
@@ -422,6 +426,7 @@ function Test-RunningCopy($Environment, $State) {
     $State.unhealthy = $before + 1
     Write-Log "$($Environment.name): not healthy: $($bad -join ', ') (check $($State.unhealthy))"
     # Starting does nothing to services that run, and brings back missing ones.
+    try { New-Release $State.current } catch { Write-Log "Could not make the image again: $($_.Exception.Message)" }
     Invoke-Compose $Environment $State.current (@('up', '-d', '--no-build') + (Get-ExpectedServices $Environment $State.current)) -AllowFailure | Out-Null
     if ($State.unhealthy -eq 3) { Send-Alert "$($Environment.name) has a problem: $($bad -join ', ') not healthy." }
   } else {
@@ -544,7 +549,7 @@ function Invoke-NightlyBackup([string[]]$Names) {
       $media = Join-Path (Get-BackupDir $environment) 'media'
       New-Item -ItemType Directory -Force $media | Out-Null
       Invoke-Program 'docker' @('run', '--rm', '--user', 'root', '-v', "$($environment.project)_media:/from:ro", '-v', "${media}:/to",
-        (Get-ImageName $state.current), 'sh', '-c', 'cp -ru /from/. /to/') | Out-Null
+        'postgres:16-alpine', 'sh', '-c', 'cp -ru /from/. /to/') | Out-Null
 
       $copyTo = Get-Setting 'backupCopyDir' ''
       if ($copyTo) {

@@ -224,6 +224,15 @@ Say '6 of 6: downloading and starting the bot (10 to 30 minutes the first time)'
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'ops\reb.ps1') update
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'ops\reb.ps1') status
 
+$waiting = @($copies | Where-Object {
+    $file = Join-Path $Root "$($_.name)/state.json"
+    -not (Test-Path $file) -or -not (Get-Content $file -Raw | ConvertFrom-Json).current
+  } | ForEach-Object { $_.name })
+if ($waiting.Count -gt 0) {
+  Stop-Install ("Not running yet: $($waiting -join ' and '). The reason is a few lines above and in $Root\logs. " +
+    "After fixing it, run: $Root\reb retry $($waiting[0])")
+}
+
 Say 'Installed.'
 Write-Host "Now make your login (you choose the password, at least 10 characters):"
 Write-Host "  $Root\reb login production YOUR-EMAIL `"YOUR NAME`""
