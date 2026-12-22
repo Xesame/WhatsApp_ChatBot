@@ -51,7 +51,7 @@ $script:StateFields = [ordered]@{
   deploying = $null      # set while an update is in progress: { sha, backup, phase }
   buildFailures = 0
   unhealthy = 0          # checks in a row that found a problem
-  whatsappDown = 0
+  whatsappDown = 0       # checks in a row without a WhatsApp connection
   paused = $false
   stopped = $false       # switched off with `reb stop`
   updatedAt = $null
@@ -429,18 +429,24 @@ function Test-RunningCopy($Environment, $State) {
     $State.unhealthy = 0
   }
 
-  # Paired once, but disconnected for more than 10 minutes: usually needs a new QR scan.
+  # WhatsApp has its own watch: an outage there is not a fault of this version, so it
+  # never counts as unhealthy. Counted in rounds (one every 2 minutes) because the bot
+  # reconnects by itself all the time; only a problem that stays is worth an alert.
+  # Waiting for the very first QR scan is normal, so that raises none.
   if ($bad.Count -eq 0 -and (Test-Capture $Environment)) {
-    $answer = Invoke-InPostgres $Environment $State.current ('echo ''select count(*) from wa_connections where last_connected_at is not null and state <> $$open$$ ' +
-      'and last_disconnected_at < now() - interval $$10 minutes$$'' | psql -At -U $POSTGRES_USER -d $POSTGRES_DB') -Quiet -AllowFailure
+    $answer = Invoke-InPostgres $Environment $State.current ('echo ''select count(*) from wa_connections where state <> $$open$$ ' +
+      'and not (state = $$awaiting_pairing$$ and last_connected_at is null)'' | psql -At -U $POSTGRES_USER -d $POSTGRES_DB') -Quiet -AllowFailure
     if ($script:LastExit -eq 0) {
-      $down = "$(@($answer)[-1])".Trim() -ne '0'
-      if ($down -and [int]$State.whatsappDown -eq 0) {
-        $State.whatsappDown = 1
-        Send-Alert "$($Environment.name) lost its WhatsApp connection. Open the WhatsApp page; it may need a new QR scan."
-      } elseif (-not $down -and [int]$State.whatsappDown -eq 1) {
+      $limit = [int](Get-Setting 'whatsappAlertRounds' 5)
+      $rounds = [int]$State.whatsappDown
+      if ("$(@($answer)[-1])".Trim() -ne '0') {
+        $State.whatsappDown = $rounds + 1
+        if ($State.whatsappDown -eq $limit) {
+          Send-Alert "$($Environment.name) is not connected to WhatsApp. Open the WhatsApp page; it may need a new QR scan."
+        }
+      } else {
+        if ($rounds -ge $limit) { Send-Alert "$($Environment.name) is connected to WhatsApp again." }
         $State.whatsappDown = 0
-        Send-Alert "$($Environment.name) is connected to WhatsApp again."
       }
     }
   }

@@ -99,7 +99,7 @@ services:
   [IO.File]::WriteAllText((Join-Path $root 'production/.env'), "POSTGRES_PASSWORD=test-password`nCAPTURE_REPLICAS=1`n")
   [IO.File]::WriteAllText((Join-Path $root 'staging/.env'), "POSTGRES_PASSWORD=test-password`nCAPTURE_REPLICAS=0`n")
   @{
-    healthTimeoutSeconds = 25; backupsToKeep = 2; backupCopyDir = (Join-Path $root 'offsite')
+    healthTimeoutSeconds = 15; whatsappAlertRounds = 2; backupsToKeep = 2; backupCopyDir = (Join-Path $root 'offsite')
     environments = @(
       @{ name = 'staging'; branch = 'release/staging'; project = "$id-staging"; url = 'http://staging'; backup = $false }
       @{ name = 'production'; branch = 'release/production'; project = "$id-production"; url = 'http://production'; backup = $true }
@@ -167,7 +167,8 @@ services:
   Step '6. Only WhatsApp fails: the version goes back, the data stays'
   Put 'version.txt' 'six'
   Put 'healthy.txt' 'api worker web chatbot'
-  Put 'migrate.sql' 'insert into units values (3);'
+  # Safe to repeat, like the real migrations: Compose runs the step again for WhatsApp.
+  Put 'migrate.sql' 'insert into units select 3 where not exists (select 1 from units where id = 3);'
   Release 'six' 'production' | Out-Null
   Reb update | Out-Null
   Check 'version two runs with the newest data' ((Running-Version 'production') -eq 'two' -and (Sql 'production' 'select count(*) from units') -eq '3')
@@ -209,9 +210,15 @@ services:
   Sql 'production' 'drop table units' | Out-Null
   Reb update | Out-Null
   Check 'the half-done update was undone and finished' ((Sql 'production' 'select count(*) from units') -eq '3' -and -not (State 'production').deploying)
-  Sql 'production' "insert into wa_connections values (now() - interval '2 days', now() - interval '1 hour', 'logged_out')" | Out-Null
-  Check 'a lost WhatsApp connection is reported' ((Reb update) -match 'lost its WhatsApp connection')
-  Check 'but only once' ((Reb update) -notmatch 'lost its WhatsApp connection')
+  Sql 'production' "insert into wa_connections values (null, null, 'awaiting_pairing')" | Out-Null
+  Reb update | Out-Null
+  Check 'waiting for the first QR scan is not a problem' ((State 'production').whatsappDown -eq 0)
+  Sql 'production' "update wa_connections set state = 'reconnecting'" | Out-Null
+  Check 'a short WhatsApp interruption raises no alert' ((Reb update) -notmatch 'not connected to WhatsApp')
+  Check 'a lasting one does' ((Reb update) -match 'ALERT: production is not connected to WhatsApp')
+  Check 'but only once' ((Reb update) -notmatch 'ALERT')
+  Sql 'production' "update wa_connections set state = 'open'" | Out-Null
+  Check 'and says when it is back' ((Reb update) -match 'is connected to WhatsApp again')
   Reb stop production | Out-Null
   Reb update | Out-Null
   Check 'a stopped copy stays off' (-not (Container 'production' 'api'))
