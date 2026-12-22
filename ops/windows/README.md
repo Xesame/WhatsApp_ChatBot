@@ -25,6 +25,8 @@ The PC only ever asks GitHub; nothing on the internet can connect to the PC.
 
 Build, stop the apps, back up the database, start the new version, check that every service is healthy, and start WhatsApp last. If anything fails before WhatsApp starts, the old version **and** the old database come back. If only the WhatsApp service fails to start, the old version comes back and the data stays (going back would undo WhatsApp's login keys). A failed version is not tried again until a newer one arrives or someone runs `reb retry`.
 
+If the power goes out in the middle, the next round first puts back the database from before the update, once, and then tries again.
+
 A WhatsApp outage does not count as a failure. If the connection stays away for about 10 minutes, the log gets an alert.
 
 ## Installing
@@ -84,7 +86,7 @@ After changing a `.env`, run `reb start production` (or `staging`).
 
 ## Moving to a new PC
 
-Install as above. Before the first start, put the saved `production\.env` in `C:\reb\production\` (the installer keeps an existing file) and change `PUBLIC_URL` in it to the new PC's address. Then copy the newest `nightly-*.dump` over and run `reb restore production PATH-TO-FILE`. The flyers and PDFs from `backups\production\media` go back with `docker run --rm --user root -v reb-production_media:/to -v C:\reb\backups\production\media:/from postgres:16-alpine sh -c "cp -r /from/. /to/ && chown -R 1000:1000 /to"`. Switch the old PC's copy off first: one WhatsApp login must never run twice.
+Install as above. Before the first start, put the saved `production\.env` in `C:\reb\production\` (the installer keeps an existing file) and change `PUBLIC_URL` in it to the new PC's address. Then copy the newest `nightly-*.dump` over and run `reb restore production PATH-TO-FILE`. The flyers and PDFs from `backups\production\media` go back with `docker run --rm --user root -v reb-production_media:/to -v C:\reb\backups\production\media:/from postgres:16-alpine sh -c "cp -r /from/. /to/ && chown -R 1000:1000 /to"`. Switch the old PC's copy off first (`reb stop production`; it stays off, also after a restart or a restore): one WhatsApp login must never run twice.
 
 ## Tests
 

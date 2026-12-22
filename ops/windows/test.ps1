@@ -30,6 +30,19 @@ function Put([string]$File, [string]$Text) {
   New-Item -ItemType Directory -Force (Split-Path $path) | Out-Null
   [IO.File]::WriteAllText($path, $Text.Replace("`r`n", "`n"))
 }
+function Put-Raw([string]$Path, [string]$Text) {
+  New-Item -ItemType Directory -Force (Split-Path $Path) | Out-Null
+  [IO.File]::WriteAllText($Path, $Text)
+}
+# As if an update was interrupted after changing the database.
+function Set-Interrupted([string]$Skip) {
+  $state = State 'production'
+  $dump = @(Get-ChildItem (Join-Path $root 'backups/production') -Filter 'nightly-*.dump')[-1].FullName
+  $state.deploying = [pscustomobject]@{ sha = $seven; backup = $dump; phase = 'before-whatsapp' }
+  if ($Skip) { $state.skip = $Skip }
+  $state | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $root 'production/state.json')
+  Sql 'production' 'drop table units' | Out-Null
+}
 # What the GitHub workflow does after the tests pass.
 function Release([string]$Message, [string[]]$To) {
   Git-Source add -A | Out-Null
@@ -183,6 +196,8 @@ services:
   Put 'healthy.txt' 'api worker web chatbot capture'
   Put 'migrate.sql' 'select 1;'
   $seven = Release 'seven' 'production'
+  # As if the power went out while the files of this version were being written.
+  Put-Raw (Join-Path $root "releases/$($seven.Substring(0, 12))/docker-compose.yml") 'half a file'
   Reb update | Out-Null
   Check 'version seven runs' ((Running-Version 'production') -eq 'seven')
   Reb rollback production -Yes | Out-Null
@@ -207,14 +222,15 @@ services:
   Check 'a damaged backup is refused and the data stays' ($rebExit -ne 0 -and (Sql 'production' 'select count(*) from units') -eq '3' -and [bool](Container 'production' 'api'))
 
   Step '9. Interrupted update, stop and start, WhatsApp alert, status'
-  # As if the power went out after the migration of a new version had run.
-  $state = State 'production'
-  $dump = @(Get-ChildItem (Join-Path $root 'backups/production') -Filter 'nightly-*.dump')[-1].FullName
-  $state.deploying = [pscustomobject]@{ sha = $seven; backup = $dump; phase = 'before-whatsapp' }
-  $state | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $root 'production/state.json')
-  Sql 'production' 'drop table units' | Out-Null
+  Set-Interrupted $three
   Reb update | Out-Null
   Check 'the half-done update was undone and finished' ((Sql 'production' 'select count(*) from units') -eq '3' -and -not (State 'production').deploying)
+  Check 'and the version that failed before is still skipped' ((State 'production').skip -eq $three)
+  Set-Interrupted
+  Reb start production | Out-Null
+  Sql 'production' 'insert into units values (4)' | Out-Null
+  Reb update | Out-Null
+  Check 'after a start by hand, newer listings are not overwritten' ((Sql 'production' 'select count(*) from units') -eq '4')
   Sql 'production' "insert into wa_connections values (null, null, 'awaiting_pairing')" | Out-Null
   Reb update | Out-Null
   Check 'waiting for the first QR scan is not a problem' ((State 'production').whatsappDown -eq 0)
@@ -227,11 +243,20 @@ services:
   Reb stop production | Out-Null
   Reb update | Out-Null
   Check 'a stopped copy stays off' (-not (Container 'production' 'api'))
+  $dump = @(Get-ChildItem (Join-Path $root 'backups/production') -Filter 'nightly-*.dump')[-1].Name
+  Reb restore production $dump -Yes | Out-Null
+  Check 'also after a restore' ($rebExit -eq 0 -and -not (Container 'production' 'api') -and -not (Container 'production' 'capture'))
+  Reb rollback production -Yes | Out-Null
+  Check 'and a rollback is refused' ($rebExit -ne 0 -and -not (Container 'production' 'capture'))
   # As if someone cleaned up Docker while the copy was off.
   Remove-Images
   Reb start production | Out-Null
   $out = Reb status
   Check 'start and status work' ($rebExit -eq 0 -and $out -match 'production: healthy' -and $out -match 'staging: healthy')
+  $settings = Join-Path $root 'production/.env'
+  [IO.File]::WriteAllText($settings, [IO.File]::ReadAllText($settings).Replace('CAPTURE_REPLICAS=1', 'CAPTURE_REPLICAS=0'))
+  Reb start production | Out-Null
+  Check 'switching WhatsApp off in the settings really stops it' ((Container 'production' 'api') -and -not (Container 'production' 'capture'))
   Reb nonsense | Out-Null
   Check 'an unknown command is refused' ($rebExit -ne 0)
 } catch {

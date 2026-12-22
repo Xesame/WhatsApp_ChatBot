@@ -100,7 +100,7 @@ try {
       Confirm-Step "This replaces ALL current data of $Name with $(Split-Path $file -Leaf). Today's data is saved first."
       Invoke-Restore $script:Target (Resolve-Path $file).Path
     }
-    'start' { Get-Installed; Start-Release $script:Target $script:TargetState.current; $script:TargetState.stopped = $false; Save-State $script:Target $script:TargetState; Write-Log "$Name started" }
+    'start' { Get-Installed; Start-Copy $script:Target $script:TargetState; $script:TargetState.stopped = $false; Save-State $script:Target $script:TargetState; Write-Log "$Name started" }
     'stop' {
       Get-Installed
       $script:TargetState.stopped = $true

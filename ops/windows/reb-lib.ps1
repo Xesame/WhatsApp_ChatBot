@@ -6,12 +6,15 @@
 # How it fits together: see README.md in this folder.
 
 $ErrorActionPreference = 'Stop'
+# Older Windows 10 setups do not switch this on by themselves.
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 # --- Paths, settings and state ---------------------------------------------------
 
 function Set-RebRoot([string]$Root) {
   $script:Root = $Root
-  $script:Config = Get-Content (Join-Path $Root 'config.json') -Raw | ConvertFrom-Json
+  # Not Get-Content: PowerShell 5.1 would garble Arabic folder names.
+  $script:Config = [IO.File]::ReadAllText((Join-Path $Root 'config.json')) | ConvertFrom-Json
   $script:LogFile = Join-Path (Join-Path $Root 'logs') ('reb-' + (Get-Date -Format 'yyyy-MM') + '.log')
 }
 
@@ -61,7 +64,7 @@ function Get-State($Environment) {
   $state = [pscustomobject]$script:StateFields
   $path = Join-Path (Get-EnvDir $Environment) 'state.json'
   if (Test-Path $path) {
-    $saved = Get-Content $path -Raw | ConvertFrom-Json
+    $saved = [IO.File]::ReadAllText($path) | ConvertFrom-Json
     foreach ($property in $saved.PSObject.Properties) {
       if ($script:StateFields.Contains($property.Name)) { $state.($property.Name) = $property.Value }
     }
@@ -95,7 +98,6 @@ function Send-Alert([string]$Message) {
   $url = Get-Setting 'alertUrl' ''
   if (-not $url) { return }
   try {
-    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     Invoke-RestMethod -Method Post -Uri $url -Body "Real Estate Bot: $Message" -TimeoutSec 20 | Out-Null
   } catch {
     Write-Log "The alert could not be sent: $($_.Exception.Message)"
@@ -194,10 +196,13 @@ function Get-ImageFamily { Get-Setting 'imageName' 'reb-release' }
 
 function New-Release([string]$Sha) {
   $directory = Get-ReleaseDir $Sha
-  if (-not (Test-Path (Join-Path $directory 'docker-compose.yml'))) {
+  # The marker is written last, so a checkout cut short by a power cut is done again.
+  $ready = "$directory.ready"
+  if (-not (Test-Path $ready) -or -not (Test-Path (Join-Path $directory 'docker-compose.yml'))) {
     if (Test-Path $directory) { Remove-Item -LiteralPath $directory -Recurse -Force }
     Invoke-Git @('worktree', 'prune') | Out-Null
     Invoke-Git @('worktree', 'add', '--force', '--detach', $directory, $Sha) | Out-Null
+    Write-TextFile $ready $Sha
   }
   $image = Get-ImageName $Sha
   Invoke-Program 'docker' @('image', 'inspect', $image) -AllowFailure -Quiet | Out-Null
@@ -218,6 +223,7 @@ function Remove-OldReleases {
   $images = @($keep | ForEach-Object { Get-ImageName $_ })
   foreach ($directory in Get-ChildItem (Join-Path $script:Root 'releases') -Directory) {
     if ($directories -contains $directory.Name) { continue }
+    Remove-Item -LiteralPath "$($directory.FullName).ready" -Force -ErrorAction SilentlyContinue
     Invoke-Git @('worktree', 'remove', '--force', $directory.FullName) -AllowFailure | Out-Null
   }
   $all = Invoke-Program 'docker' @('images', (Get-ImageFamily), '--format', '{{.Repository}}:{{.Tag}}') -Quiet -AllowFailure
@@ -276,6 +282,8 @@ function Start-Release($Environment, [string]$Sha, [scriptblock]$BeforeWhatsApp)
   New-Release $Sha
   $services = @(Get-ExpectedServices $Environment $Sha)
   $first = @($services | Where-Object { $_ -ne 'capture' })
+  # `up` leaves services it is not told about alone, so switch it off by name.
+  if ($services -notcontains 'capture') { Invoke-Compose $Environment $Sha @('stop', 'capture') | Out-Null }
   Invoke-Compose $Environment $Sha (@('up', '-d', '--no-build') + $first) | Out-Null
   Wait-Healthy $Environment $Sha $first
   if ($BeforeWhatsApp) { & $BeforeWhatsApp }
@@ -328,6 +336,30 @@ function Set-Deploying($Environment, $State, $Value) {
   Save-State $Environment $State
 }
 
+# If an update stopped halfway, before WhatsApp started, puts its backup back. Needs
+# the apps stopped and Postgres running. Remembered at once: from then on new data
+# can come in, and putting the same backup back a second time would erase it.
+function Complete-Undo($Environment, $State, [string]$Sha) {
+  $pending = $State.deploying
+  if (-not $pending -or $pending.phase -ne 'before-whatsapp' -or -not $pending.backup) { return }
+  if (Test-Path $pending.backup) {
+    Write-Log 'Putting back the database from before the unfinished update'
+    Restore-Database $Environment $Sha $pending.backup
+  } else { Write-Log "The backup of the unfinished update is gone: $($pending.backup)" }
+  Set-Deploying $Environment $State ([pscustomobject]@{ sha = $pending.sha; backup = $pending.backup; phase = 'restored' })
+}
+
+# `reb start`, and the end of a restore.
+function Start-Copy($Environment, $State) {
+  if ($State.deploying) {
+    Stop-Apps $Environment $State.current
+    Start-Postgres $Environment $State.current
+    Complete-Undo $Environment $State $State.current
+  }
+  Start-Release $Environment $State.current
+  Set-Deploying $Environment $State $null
+}
+
 # Moves one copy to a version:
 #   1. build it while the old version keeps running
 #   2. stop the apps and back up the database (so nothing is written after the backup)
@@ -366,10 +398,7 @@ function Update-ToVersion($Environment, [string]$Sha) {
       Stop-Apps $Environment $old
       Start-Postgres $Environment $old
       # A power cut in the middle of the last update: first undo the half-done part.
-      if ($state.deploying -and $state.deploying.phase -eq 'before-whatsapp' -and $state.deploying.backup -and (Test-Path $state.deploying.backup)) {
-        Write-Log 'The last update was interrupted; putting its backup back first'
-        Restore-Database $Environment $old $state.deploying.backup
-      }
+      Complete-Undo $Environment $state $old
       $backup = Backup-Database $Environment $old 'before-update'
     }
     Set-Deploying $Environment $state ([pscustomobject]@{ sha = $Sha; backup = $backup; phase = 'before-whatsapp' })
@@ -387,9 +416,9 @@ function Update-ToVersion($Environment, [string]$Sha) {
     }
     try {
       Stop-Apps $Environment $Sha
-      if ($backup -and $state.deploying -and $state.deploying.phase -eq 'before-whatsapp') {
+      if ($state.deploying) {
         Start-Postgres $Environment $old
-        Restore-Database $Environment $old $backup
+        Complete-Undo $Environment $state $old
       }
       Start-Release $Environment $old
       Set-Deploying $Environment $state $null
@@ -402,9 +431,9 @@ function Update-ToVersion($Environment, [string]$Sha) {
     return $false
   }
 
-  if ($old -ne $Sha) { $state.previous = $old }
+  # When this only repaired the current version, a version that failed stays skipped.
+  if ($old -ne $Sha) { $state.previous = $old; $state.skip = $null }
   $state.current = $Sha
-  $state.skip = $null
   $state.unhealthy = 0
   $state.updatedAt = (Get-Date).ToString('s')
   Set-Deploying $Environment $state $null
@@ -581,6 +610,7 @@ function Invoke-Restore($Environment, [string]$File) {
   $sha = $state.current
   Stop-Apps $Environment $sha
   Start-Postgres $Environment $sha
+  Complete-Undo $Environment $state $sha
   $safety = Backup-Database $Environment $sha 'before-restore'
   Write-Log "Today's data was saved first as $(Split-Path $safety -Leaf)"
   try {
@@ -588,13 +618,16 @@ function Invoke-Restore($Environment, [string]$File) {
     Write-Log "Restored $(Split-Path $File -Leaf)"
   } finally {
     # Also after a failed restore: the live database was not touched then.
-    Start-Release $Environment $sha
+    # A copy that is switched off stays off: its WhatsApp login may be in use elsewhere.
+    if ($state.stopped) { Write-Log "$($Environment.name) is still switched off. Start it with: reb start $($Environment.name)" }
+    else { Start-Copy $Environment $state }
   }
 }
 
 function Invoke-Rollback($Environment) {
   $state = Get-State $Environment
   if (-not $state.previous) { throw "$($Environment.name) has no earlier version to go back to" }
+  if ($state.stopped) { throw "$($Environment.name) is switched off. Start it first with: reb start $($Environment.name)" }
   $bad = $state.current
   if (-not (Update-ToVersion $Environment $state.previous)) { throw 'Going back did not work; see the log' }
   $state = Get-State $Environment
