@@ -54,9 +54,13 @@ try {
     $job = Get-ScheduledTask -TaskName "$prefix update"
     Check 'the update job runs every 2 minutes' ($job.Triggers[0].Repetition.Interval -eq 'PT2M' -and -not $job.Triggers[0].Repetition.Duration)
     Check 'the backup job exists' ([bool](Get-ScheduledTask -TaskName "$prefix backup"))
-    # The exact command of the job, run the way Windows runs it. Docker is not needed for "status" to answer.
     $action = $job.Actions[0]
-    Check 'the job starts the control command' ($action.Execute -eq 'conhost.exe' -and $action.Arguments -match '--headless powershell.exe .*reb\.ps1" update -Background')
+    Check 'the job looks for updates in the background' ($action.Execute -eq 'conhost.exe' -and $action.Arguments -match 'reb\.ps1" update -Background$')
+    # The same command line, started the way Windows starts it, with a harmless command.
+    $run = Start-Process $action.Execute -ArgumentList ($action.Arguments -replace 'update -Background$', 'test-alert') -PassThru
+    $run.WaitForExit(60000) | Out-Null
+    $log = Get-ChildItem (Join-Path $root 'logs') -Filter '*.log' | Get-Content -Raw
+    Check 'and that command line works' ("$log" -match 'this is a test alert')
   }
 } catch {
   $script:failures++

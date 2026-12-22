@@ -1,9 +1,11 @@
 # The server's control command. `C:\reb\reb.cmd` calls this. See README.md.
 param([Parameter(Position = 0)][string]$Command = 'help', [Parameter(Position = 1)][string]$Name = '',
   [Parameter(Position = 2)][string]$Value = '', [Parameter(Position = 3)][string]$Extra = '',
-  [string]$Root = (Split-Path $PSScriptRoot -Parent), [switch]$Background, [switch]$Yes)
+  [string]$Root = '', [switch]$Background, [switch]$Yes)
 
 . (Join-Path $PSScriptRoot 'reb-lib.ps1')
+# Not a default in param(): Windows PowerShell 5.1 does not know $PSScriptRoot there.
+if (-not $Root) { $Root = Split-Path $PSScriptRoot -Parent }
 Set-RebRoot $Root
 
 function Show-Help {
