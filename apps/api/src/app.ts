@@ -52,10 +52,14 @@ export function buildApp(options: { logger: Logger; database: Database; admin?: 
       {
         schema: {
           tags: ['Service'],
-          summary: 'Public settings for the web page (firm dashboard on or off)',
+          summary: 'Public settings for the web page (firm dashboard, test copy, version)',
         },
       },
-      () => ({ firmDashboard: options.admin?.firmDashboard ?? false }),
+      () => ({
+        firmDashboard: options.admin?.firmDashboard ?? false,
+        staging: options.admin?.staging ?? false,
+        version: options.admin?.version ?? null,
+      }),
     );
     void app.register(appRoutes, {
       ...options.admin,

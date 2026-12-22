@@ -142,6 +142,9 @@ export function AdminShell() {
           <Button variant="inverse" size="sm" className="mt-2 -ms-3" onClick={() => void signOut()}>
             Sign out
           </Button>
+          {config.data?.version && (
+            <p className="mt-2 text-xs text-bone/70">Version {config.data.version}</p>
+          )}
         </div>
       </aside>
       <main className="min-w-0 flex-1 px-4 py-6 md:px-10 md:py-8">

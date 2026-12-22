@@ -77,6 +77,10 @@ export interface AdminOptions {
   searchAvailable?: boolean;
   /** FIRM_DASHBOARD. Off: the firm management routes below are not registered (404). */
   firmDashboard: boolean;
+  /** APP_ENV is `staging`: the pages show a "Test copy" label. */
+  staging?: boolean;
+  /** APP_VERSION: the running version, shown in the console menu. */
+  version?: string | undefined;
 }
 
 export interface Owner {

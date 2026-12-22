@@ -92,7 +92,11 @@ describe.skipIf(!testDatabaseUrl)('FIRM_DASHBOARD switch (real Postgres, real Be
     await app.ready();
     const owner = await signIn(app, 'owner@example.com');
     expect(owner.status).toBe(200);
-    expect((await call(app, null, 'GET', '/api/config')).json()).toEqual({ firmDashboard: false });
+    expect((await call(app, null, 'GET', '/api/config')).json()).toEqual({
+      firmDashboard: false,
+      staging: false,
+      version: null,
+    });
     for (const [method, url] of [
       ['GET', '/api/app/saved-searches'],
       ['GET', '/api/app/team'],
@@ -149,7 +153,11 @@ describe.skipIf(!testDatabaseUrl)('FIRM_DASHBOARD switch (real Postgres, real Be
   it('on: the firm routes are there, and the firm data was never touched', async () => {
     const app = build(true);
     await app.ready();
-    expect((await call(app, null, 'GET', '/api/config')).json()).toEqual({ firmDashboard: true });
+    expect((await call(app, null, 'GET', '/api/config')).json()).toEqual({
+      firmDashboard: true,
+      staging: false,
+      version: null,
+    });
     const owner = await signIn(app, 'owner@example.com');
     const firms = await call(app, owner.cookie, 'GET', '/api/admin/firms');
     expect(firms.statusCode).toBe(200);
