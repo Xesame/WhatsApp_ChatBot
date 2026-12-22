@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@reb/db": "workspace:*",
-    "baileys": "7.0.0-rc14",
+    "baileys": "7.2.4",
     "drizzle-orm": "0.45.4",
     "pino": "10.4.0",
     "qrcode": "1.5.4"

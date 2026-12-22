@@ -188,28 +188,28 @@ Packages planned for later phases and not created yet: `chat-core` (Phase 7).
 
 **Library versions** (checked 2026-10-25):
 
-| Library                                      | Version                          | Note                                                                   |
-| -------------------------------------------- | -------------------------------- | ---------------------------------------------------------------------- |
-| Node.js                                      | 24 LTS (Docker), ≥ 22.18 locally | 22.18+ runs TypeScript without flags                                   |
-| pnpm                                         | 12.15.0                          |                                                                        |
-| TypeScript                                   | 6.0.3                            | 7.0 exists but typescript-eslint supports < 6.1                        |
-| drizzle-orm / drizzle-kit                    | 0.45.4 / 0.31.11                 | latest stable; 1.0 is still beta                                       |
-| pg (node-postgres)                           | 8.23.1                           |                                                                        |
-| zod                                          | 4.6.7                            |                                                                        |
-| pino                                         | 10.4.0                           |                                                                        |
-| fastify                                      | 5.12.7                           |                                                                        |
-| vite / react                                 | 8.3.5 / 19.3.1                   |                                                                        |
-| vitest                                       | 5.0.5                            |                                                                        |
-| eslint / typescript-eslint / prettier        | 10.13.0 / 8.72.0 / 3.9.10        |                                                                        |
-| pg-boss                                      | 12.38.0                          |                                                                        |
-| baileys                                      | 7.0.0-rc14                       | npm's `latest` tag; the 6.x line is marked `legacy`. See decision log. |
-| qrcode                                       | 1.5.4                            | Pairing QR code in the logs and, as an image, in the admin console     |
-| grammY                                       | 1.46.0                           | Phase 7                                                                |
-| better-auth                                  | 1.7.13                           | Owner login                                                            |
-| @fastify/swagger / fastify-type-provider-zod | 9.9.2 / 7.0.0                    | Route schemas from Zod; the API reference is generated from them       |
-| react-router / @tanstack/react-query         | 8.4.0 / 5.104.1                  | Admin console                                                          |
-| tailwindcss                                  | 4.3.3                            | Admin console styling (hand-written components, no UI library)         |
-| exceljs                                      | 4.4.0                            | Excel export                                                           |
+| Library                                      | Version                          | Note                                                                              |
+| -------------------------------------------- | -------------------------------- | --------------------------------------------------------------------------------- |
+| Node.js                                      | 24 LTS (Docker), ≥ 22.18 locally | 22.18+ runs TypeScript without flags                                              |
+| pnpm                                         | 12.15.0                          |                                                                                   |
+| TypeScript                                   | 6.0.3                            | 7.0 exists but typescript-eslint supports < 6.1                                   |
+| drizzle-orm / drizzle-kit                    | 0.45.4 / 0.31.11                 | latest stable; 1.0 is still beta                                                  |
+| pg (node-postgres)                           | 8.23.1                           |                                                                                   |
+| zod                                          | 4.6.7                            |                                                                                   |
+| pino                                         | 10.4.0                           |                                                                                   |
+| fastify                                      | 5.12.7                           |                                                                                   |
+| vite / react                                 | 8.3.5 / 19.3.1                   |                                                                                   |
+| vitest                                       | 5.0.5                            |                                                                                   |
+| eslint / typescript-eslint / prettier        | 10.13.0 / 8.72.0 / 3.9.10        |                                                                                   |
+| pg-boss                                      | 12.38.0                          |                                                                                   |
+| baileys                                      | 7.2.4                            | Security fixes since 7.0.2 and 7.2.2; the 6.x line is `legacy`. See decision log. |
+| qrcode                                       | 1.5.4                            | Pairing QR code in the logs and, as an image, in the admin console                |
+| grammY                                       | 1.46.0                           | Phase 7                                                                           |
+| better-auth                                  | 1.7.13                           | Owner login                                                                       |
+| @fastify/swagger / fastify-type-provider-zod | 9.9.2 / 7.0.0                    | Route schemas from Zod; the API reference is generated from them                  |
+| react-router / @tanstack/react-query         | 8.4.0 / 5.104.1                  | Admin console                                                                     |
+| tailwindcss                                  | 4.3.3                            | Admin console styling (hand-written components, no UI library)                    |
+| exceljs                                      | 4.4.0                            | Excel export                                                                      |
 
 ## 4. Data model
 
@@ -611,7 +611,7 @@ If the bot is learning, flagged on arrival and fixes per listing go down over th
 
 Rules every admin route follows: a signed-in **owner** session is required (401 otherwise, 403 for other roles); a change sent from a page that isn't `PUBLIC_URL` is refused (403); every change is written to `audit_log` with who, what and the IP address; input is checked against the same Zod schema as the pipeline, so a correction can't store an impossible value.
 
-Capture, worker and chatbot each serve the same `GET /health` on `HEALTH_PORT` (8080 inside Docker; not published to the host). Capture's includes a `whatsapp` check, which fails once the connection has been down for more than 5 minutes (waiting for pairing counts as healthy).
+Capture, worker and chatbot each serve the same `GET /health` on `HEALTH_PORT` (8080 inside Docker; not published to the host). A lost WhatsApp connection does not fail capture's check; it is recorded in `wa_connections` and shown on the WhatsApp page.
 
 **Groups command (Phase 1; the Groups page does the same)**
 
@@ -956,11 +956,12 @@ git pull
 docker compose up -d --build   # the migrate step applies new migrations before apps restart
 ```
 
-**WhatsApp disconnected (`state = reconnecting`, capture unhealthy after 5 min)**
+**WhatsApp disconnected (`state = reconnecting`)**
 
 - Check: `docker compose logs --tail 30 capture`. The `error` field says why.
 - `getaddrinfo ENOTFOUND web.whatsapp.com` or connection timeouts: the server has no internet or DNS, or a firewall blocks WhatsApp. Fix the network; capture reconnects by itself (backoff up to 60 s).
 - Repeated `connectionReplaced (440)` with "Is a second capture running?": two capture containers are using the same login. Stop one (`docker ps`). Never run capture on two machines with the same database.
+- `WhatsApp refused this app version (405)`: WhatsApp retired the version we announce. Capture looks up the current one before every connect, so this should pass by itself. If it stays, look for `Could not look up the current WhatsApp Web version` (the server can't open https://web.whatsapp.com/sw.js); if the lookup works, a newer `baileys` is needed.
 - Anything else: capture retries forever with backoff. Restarting it (`docker compose restart capture`) is safe and loses nothing that WhatsApp still holds.
 
 **Number logged out or banned (`state = logged_out`, log: "WhatsApp logged this number out")**
@@ -1461,3 +1462,5 @@ Docker Hub's anonymous pull limit. Run `docker login`, or wait and retry.
 | 2026-11-30 | **Test a message also takes a picture, Excel sheet or PDF** (Hassan's request). The page sends the file as base64 in one JSON request (no upload library; that route alone allows 30 MB of body, the rest of the API stays at 1 MB). `pasteTestFile` stores it content-addressed in `MEDIA_DIR` with `storeStream` and saves the message through the chat import's `saveImportedMessage` (media row already `downloaded`), so the worker reads it like a real WhatsApp file. Each upload gets its own made-up sender hash, so the pipeline never joins it with other test messages as "texts the same sender posted around it". Because of this the api container now mounts the media volume read-write (it was read-only). The same file with the same caption is read again instead of saved twice. Only .jpg/.jpeg/.png/.webp/.xlsx/.pdf (old .xls is not readable by the sheet reader). |
 | 2026-12-02 | **Cash discounts and installments are asked, never guessed** (Hassan's request: a wrong cash price costs him customers). The model copies the price before the discount, the discount and the price after it as three separate phrases (prompt `extract-2026-12-02.1`); code works out a missing one only when the other two are written, checks that all three add up (half a percent tolerance for rounding), and sends anything missing, assumed or inconsistent to Review with a plain reason. Installments: lengths in words and halves, cycles ("every 3 months") and counts are read; a plan with no frequency or no length goes to Review (with "the amounts suggest about N years" as a hint). Excel percent cells are read as "15%". The checked figures live in `extras.cashOffer` for now, no new column (no migration); showing them in Review and the export is a follow-up    |
 | 2026-12-02 | **Requests are sized to each model's free-tier limits; big Excel sheets are read in batches of rows; images wait for Gemini's quota.** A large SODIC availability sheet gave only 2 listings. `packages/llm/src/limits.ts` holds each model's limits (Groq gpt-oss-120b: about 8,000 tokens a minute, no images); the client lowers Groq's answer limit to fit the minute, paces by tokens, and never sends a model an image it cannot read. `packages/pipeline/src/batches.ts` splits a sheet into batches sized for the first model and splits a failed batch again for the next one; partly read sheets retry only the missing rows. A flyer whose vision models are all rate-limited is queued again every 30 minutes for up to a day instead of going on without its text. No new setting, service or migration.                                                                        | Groq refused (or would refuse) every big request, and Gemini's single answer for hundreds of rows is longer than it can write within the timeout. Batching lets Groq read whole sheets when Gemini's quota is used up, one batch a minute. Images have no fallback provider, so they must wait. | One request per sheet (as before); a setting per model for limits (possible later); a paid Groq plan; sending flyers to a non-vision model (impossible) |
+| 2026-12-22 | **Baileys 7.2.4, and the WhatsApp Web version is looked up before every connect** (replaces 7.0.0-rc14). WhatsApp refused everyone still announcing the version built into rc14 from about 30 November (error 405, no QR code). 7.2.4 has a newer built-in version and fixes several security holes, but any built-in version goes stale, so the live one is read from web.whatsapp.com. Baileys' new per-message "message secrets" are not stored: their names contain sender numbers, and the bot has no use for them.                                                                                                                                                                                                                                                                                                                                                                     | It is the version WhatsApp accepts today, without waiting for a library release each time                                                                                                                                                                                                       | Only bumping Baileys (breaks again at the next cutoff); 7.3.0 (released the same day, too new)                                                          |
+| 2026-12-22 | **A lost WhatsApp connection no longer makes capture unhealthy** (replaces the 5-minute rule of 2026-10-25). The server's updater goes back to the old version when a service is unhealthy, so an outage at WhatsApp would have undone good updates. The updater watches `wa_connections` instead and raises an alert.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | An outage at WhatsApp says nothing about our version                                                                                                                                                                                                                                            | Teaching the updater to ignore capture's health                                                                                                         |

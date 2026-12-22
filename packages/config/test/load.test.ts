@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ConfigError, loadConfig } from '../src/index.ts';
+import { composeEnvSchema, ConfigError, loadConfig } from '../src/index.ts';
 
 const DATABASE_URL = 'postgres://reb:secret@localhost:5432/reb';
 
@@ -34,6 +34,25 @@ describe('loadConfig', () => {
 
   it('rejects an unknown log level', () => {
     expect(() => loadConfig({ DATABASE_URL, LOG_LEVEL: 'loud' })).toThrow(/LOG_LEVEL/);
+  });
+});
+
+describe('which copy this is', () => {
+  it('is production unless it says staging', () => {
+    expect(loadConfig({ DATABASE_URL }).APP_ENV).toBe('production');
+    expect(loadConfig({ DATABASE_URL, APP_ENV: 'staging' }).APP_ENV).toBe('staging');
+    expect(() => loadConfig({ DATABASE_URL, APP_ENV: 'test' })).toThrow(/APP_ENV/);
+  });
+
+  it('has no version unless the updater gives one', () => {
+    expect(loadConfig({ DATABASE_URL, APP_VERSION: '' }).APP_VERSION).toBeUndefined();
+    expect(loadConfig({ DATABASE_URL, APP_VERSION: 'abc1234' }).APP_VERSION).toBe('abc1234');
+  });
+
+  it('never lets WhatsApp run more than once', () => {
+    expect(composeEnvSchema.shape.CAPTURE_REPLICAS.safeParse('2').success).toBe(false);
+    expect(composeEnvSchema.shape.WEB_HOST_PORT.parse('4174')).toBe(4174);
+    expect(composeEnvSchema.shape.WEB_HOST_PORT.safeParse('70000').success).toBe(false);
   });
 });
 

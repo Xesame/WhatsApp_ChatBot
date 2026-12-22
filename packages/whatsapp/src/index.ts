@@ -2,7 +2,6 @@ export { loadAuthStore, type AuthStore } from './auth-store.ts';
 export {
   describeDisconnect,
   reconnectDelay,
-  UNHEALTHY_AFTER_MS,
   WhatsAppConnection,
   type ConnectionOptions,
   type GroupInfo,

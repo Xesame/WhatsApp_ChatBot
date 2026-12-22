@@ -20,6 +20,14 @@ import { and, eq, inArray } from 'drizzle-orm';
 
 const CREDS = { category: 'creds', keyId: 'creds' } as const;
 
+/**
+ * Baileys wants one record per message here, named after the chat and the
+ * sender's number, to read later votes and reactions. The bot ignores those,
+ * and sender numbers are only ever stored hashed, so these are not kept.
+ * (Baileys holds the recent ones in memory, which is enough for quick edits.)
+ */
+const NOT_STORED = 'message-secret';
+
 const toJson = (value: unknown): unknown =>
   JSON.parse(JSON.stringify(value, BufferJSON.replacer)) as unknown;
 const fromJson = (value: unknown): unknown =>
@@ -75,6 +83,7 @@ export async function loadAuthStore(db: Db, account: string): Promise<AuthStore>
         const upserts: { category: string; keyId: string; value: unknown }[] = [];
         const deletes: { category: string; keyId: string }[] = [];
         for (const [category, entries] of Object.entries(data)) {
+          if (category === NOT_STORED) continue;
           for (const [keyId, value] of Object.entries(entries as Record<string, unknown>)) {
             if (value === null || value === undefined) deletes.push({ category, keyId });
             else upserts.push({ category, keyId, value: toJson(value) });
