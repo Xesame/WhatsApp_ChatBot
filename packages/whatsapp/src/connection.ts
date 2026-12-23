@@ -2,6 +2,7 @@ import { type Db } from '@reb/db';
 import {
   Browsers,
   DisconnectReason,
+  fetchLatestWaWebVersion,
   makeCacheableSignalKeyStore,
   makeWASocket,
   type BaileysEventMap,
@@ -9,6 +10,7 @@ import {
   type GroupMetadata,
   type WAMessage,
   type WASocket,
+  type WAVersion,
 } from 'baileys';
 import type { Logger } from 'pino';
 import { loadAuthStore } from './auth-store.ts';
@@ -43,6 +45,8 @@ export interface ConnectionOptions {
   /** Shows a pairing QR code to the operator. Defaults to printing it in the logs. */
   showQr?: (qr: string) => Promise<void>;
   createSocket?: SocketFactory;
+  /** Looks up the current WhatsApp Web version. Defaults to asking web.whatsapp.com. */
+  fetchVersion?: () => Promise<{ version: WAVersion; isLatest: boolean }>;
   /** For tests: replaces setTimeout. */
   schedule?: (fn: () => void, ms: number) => void;
   /** For tests: replaces Math.random in the backoff jitter. */
@@ -50,8 +54,9 @@ export interface ConnectionOptions {
 }
 
 const MAX_RECONNECT_DELAY_MS = 60_000;
-/** How long the connection may stay down before the health check fails. */
-export const UNHEALTHY_AFTER_MS = 5 * 60_000;
+const VERSION_LOOKUP_TIMEOUT_MS = 10_000;
+/** WhatsApp's answer to a client that announces a version it no longer accepts. */
+const VERSION_REFUSED = 405;
 
 /**
  * Delay before reconnect attempt number `attempt` (0, 1, 2 ...): 1 s, 2 s,
@@ -66,6 +71,7 @@ export function reconnectDelay(attempt: number, random: () => number = Math.rand
 /** Readable name for a WhatsApp disconnect status code, e.g. "connectionLost (408)". */
 export function describeDisconnect(statusCode: number | undefined): string {
   if (statusCode === undefined) return 'unknown';
+  if (statusCode === VERSION_REFUSED) return 'WhatsApp refused this app version (405)';
   const names = Object.entries(DisconnectReason)
     .filter(([, code]) => Number(code) === statusCode)
     .map(([name]) => name);
@@ -91,18 +97,20 @@ export class WhatsAppConnection {
   private attempt = 0;
   private stopped = false;
   private status: ConnectionStatus = { state: 'stopped' };
-  private downSince: number | undefined = Date.now();
+  private version: WAVersion | undefined;
   private chain: Promise<void> = Promise.resolve();
   private pairingRequested = false;
   private lastMessageSavedAt = 0;
   private readonly options: Required<
-    Pick<ConnectionOptions, 'createSocket' | 'schedule' | 'random' | 'showQr'>
+    Pick<ConnectionOptions, 'createSocket' | 'fetchVersion' | 'schedule' | 'random' | 'showQr'>
   > &
     ConnectionOptions;
 
   constructor(options: ConnectionOptions) {
     this.options = {
       createSocket: makeWASocket,
+      fetchVersion: () =>
+        fetchLatestWaWebVersion({ signal: AbortSignal.timeout(VERSION_LOOKUP_TIMEOUT_MS) }),
       schedule: (fn, ms) => setTimeout(fn, ms).unref(),
       random: Math.random,
       showQr: async (qr) => {
@@ -131,15 +139,26 @@ export class WhatsAppConnection {
     await this.setStatus({ state: 'stopped' });
   }
 
-  /** Health check: fails when the connection has been down for too long. */
-  healthCheck = (): Promise<void> => {
-    if (this.status.state === 'awaiting_pairing') return Promise.resolve();
-    if (this.downSince !== undefined && Date.now() - this.downSince > UNHEALTHY_AFTER_MS) {
-      const minutes = Math.round((Date.now() - this.downSince) / 60_000);
-      return Promise.reject(new Error(`WhatsApp ${this.status.state} for ${minutes} min`));
+  /**
+   * The WhatsApp Web version to announce. WhatsApp retires old versions every
+   * few months and then refuses them with error 405, before it even shows a QR
+   * code. The version built into Baileys goes stale that way (it did on 30
+   * November 2026), so ask WhatsApp for the current one before every connect.
+   * Undefined when it was never found: Baileys then uses its built-in version.
+   */
+  private async currentVersion(): Promise<WAVersion | undefined> {
+    try {
+      const found = await this.options.fetchVersion();
+      if (found.isLatest) this.version = found.version;
+      else this.options.logger.warn('Could not look up the current WhatsApp Web version');
+    } catch (error) {
+      this.options.logger.warn(
+        { err: error },
+        'Could not look up the current WhatsApp Web version',
+      );
     }
-    return Promise.resolve();
-  };
+    return this.version;
+  }
 
   private async connect(): Promise<void> {
     if (this.stopped) return;
@@ -147,8 +166,12 @@ export class WhatsAppConnection {
     await this.setStatus({ state: 'starting' });
     const auth = await loadAuthStore(db, account);
     this.pairingRequested = false;
+    const version = await this.currentVersion();
+    // stop() may have been called while we waited; the compiler can't see that.
+    if (this.stopped as boolean) return;
 
     const socket = this.options.createSocket({
+      ...(version ? { version } : {}),
       auth: {
         creds: auth.state.creds,
         keys: makeCacheableSignalKeyStore(auth.state.keys, logger),
@@ -218,7 +241,6 @@ export class WhatsAppConnection {
 
     if (update.connection === 'open') {
       this.attempt = 0;
-      this.downSince = undefined;
       logger.info('WhatsApp connected');
       await this.setStatus({
         state: 'open',
@@ -230,7 +252,6 @@ export class WhatsAppConnection {
     }
 
     if (update.connection === 'close') {
-      this.downSince ??= Date.now();
       const code = statusCodeOf(update);
       const reason = describeDisconnect(code);
       const disconnected = { lastDisconnectedAt: new Date(), lastDisconnectReason: reason };

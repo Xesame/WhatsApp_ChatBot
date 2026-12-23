@@ -29,6 +29,24 @@ export const envSchema = z.object({
       usedBy: 'all services',
       examples: ['development'],
     }),
+  APP_ENV: z
+    .enum(['production', 'staging'])
+    .default('production')
+    .meta({
+      description:
+        'Which copy of the system this is. `staging` is the test copy: every page shows a "Test copy" label, and its login cookie has its own name, so being signed in to one copy does not sign you out of the other.',
+      usedBy: 'api',
+      examples: ['production'],
+    }),
+  APP_VERSION: z
+    .string()
+    .optional()
+    .meta({
+      description:
+        'The version that is running (a short commit id), shown at the bottom of the console menu. The updater on the server sets it; leave it empty elsewhere.',
+      usedBy: 'api',
+      examples: [''],
+    }),
   LOG_LEVEL: z
     .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
     .default('info')
@@ -346,6 +364,20 @@ export const envSchema = z.object({
     }),
 });
 
+/** A port on this computer; two copies of the system on one computer need different ones. */
+const hostPort = (port: number, what: string) =>
+  z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(65535)
+    .default(port)
+    .meta({
+      description: `Port on this computer for ${what} (reachable from this computer only). Two copies on one computer need different ports.`,
+      usedBy: 'docker-compose.yml',
+      examples: [String(port)],
+    });
+
 /**
  * Variables read only by docker-compose.yml (to create the Postgres
  * container), never by application code. Kept here so they are documented
@@ -377,6 +409,27 @@ export const composeEnvSchema = z.object({
       description: 'Database name created by the Postgres container on first start.',
       usedBy: 'docker-compose.yml',
       examples: ['reb'],
+    }),
+  APP_IMAGE: z
+    .string()
+    .default('realestate-bot:local')
+    .meta({
+      description:
+        'Name of the Docker image all services run. The updater on the server gives every version its own name, so an older one can be started again.',
+      usedBy: 'docker-compose.yml',
+      examples: ['realestate-bot:local'],
+    }),
+  WEB_HOST_PORT: hostPort(4173, 'the web app'),
+  API_HOST_PORT: hostPort(3000, 'the API'),
+  DB_HOST_PORT: hostPort(5432, 'the database'),
+  CAPTURE_REPLICAS: z
+    .enum(['0', '1'])
+    .default('1')
+    .meta({
+      description:
+        'Whether the WhatsApp connection runs: `1` yes, `0` no. The staging copy uses `0`, unless it has a WhatsApp number of its own. Never more than 1: one login can only be used once.',
+      usedBy: 'docker-compose.yml',
+      examples: ['1'],
     }),
 });
 

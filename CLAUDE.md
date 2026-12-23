@@ -9,7 +9,7 @@ Hassan Karam Elshimy, a broker in Egypt, owns this. The system reads Egyptian de
 ## How Hassan wants us to work
 
 - Build one phase at a time (phases 0 to 8, PROJECT.md "Build status"). At each checkpoint report: what was built, how to run it, what the checks showed, any deviation and why. Don't start the next phase until he confirms.
-- After each major update: commit (small commits labeled by phase, e.g. `phase-7: ...`), push to `main` on github.com/Xesame/WhatsApp_ChatBot, and give him a detailed explanation of what was done.
+- After each major update: commit (small commits labeled by phase, e.g. `phase-7: ...`), merge into `staging` first, into `main` only after he has approved it on the test copy (a push to `main` that passes the tests installs itself on the server PC; see `ops/windows/README.md`), and give him a detailed explanation of what was done.
 - Keep `PITCH.md` (plain-language pitch for investors and buyers) updated at the end of every phase. Only claim what is built and tested.
 - Update `PROJECT.md` (and package READMEs) for everything built; `pnpm run docs` regenerates `docs/generated/*`.
 - When the plan is silent or ambiguous, ask him before choosing. Don't add a service, database or paid API without asking.

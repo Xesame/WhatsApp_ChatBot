@@ -7,7 +7,7 @@ name: realestate-bot
 
 x-app: &app
   build: .
-  image: realestate-bot:local
+  image: ${APP_IMAGE:-realestate-bot:local}
   restart: unless-stopped
   environment: &app-env
     NODE_ENV: production
@@ -44,7 +44,7 @@ services:
     # Bound to localhost only: reachable from this machine for local
     # development and backups, never from the internet.
     ports:
-      - 127.0.0.1:5432:5432
+      - 127.0.0.1:${DB_HOST_PORT:-5432}:5432
     healthcheck:
       test: [CMD-SHELL, 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
       interval: 5s
@@ -67,6 +67,9 @@ services:
   capture:
     <<: *app
     command: [node, apps/capture/src/main.ts]
+    # 0 on the staging copy: it must never use the real WhatsApp login.
+    deploy:
+      replicas: ${CAPTURE_REPLICAS:-1}
     environment:
       <<: *app-env
       SENDER_HASH_SALT: ${SENDER_HASH_SALT:?Set SENDER_HASH_SALT in .env (openssl rand -hex 32)}
@@ -121,6 +124,8 @@ services:
       API_PORT: 3000
       AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env (openssl rand -hex 32)}
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:4173}
+      APP_ENV: ${APP_ENV:-production}
+      APP_VERSION: ${APP_VERSION:-}
       FIRM_DASHBOARD: ${FIRM_DASHBOARD:-off}
       USD_EGP_RATE: ${USD_EGP_RATE:-}
       MEDIA_DIR: /app/data/media
@@ -129,7 +134,7 @@ services:
     volumes:
       - media:/app/data/media
     ports:
-      - 127.0.0.1:3000:3000
+      - 127.0.0.1:${API_HOST_PORT:-3000}:3000
     healthcheck:
       <<: *app-health
       test:
@@ -151,7 +156,7 @@ services:
       API_URL: http://api:3000
     depends_on: []
     ports:
-      - 127.0.0.1:4173:4173
+      - 127.0.0.1:${WEB_HOST_PORT:-4173}:4173
     healthcheck:
       <<: *app-health
       test:

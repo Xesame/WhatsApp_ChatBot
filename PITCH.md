@@ -78,6 +78,7 @@ Messages are saved the moment they arrive, before any processing. If the AI is s
 - Runs on **free tiers of three independent AI providers** (Google Gemini first, then Groq, then OpenRouter), switching automatically if one is busy or down.
 - Changing provider is a settings change, not a rebuild, so the business is never tied to one vendor's pricing.
 - The whole system runs on **one small server**, with one database that holds everything and is easy to back up.
+- **Improvements arrive by themselves**: a new version is tested automatically, tried on a separate test copy, and then installed on the server with a backup first. If it does not start properly, the server goes back to the old version and data on its own.
 
 ### 11. Run from a browser, no technical staff needed
 
@@ -161,16 +162,17 @@ Each firm gets its own login and a dashboard built for brokers, with a clean, co
 
 ## Progress
 
-| Stage                                   | What it delivers                                                                      | Status                                                                       |
-| --------------------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Foundation                              | Secure, documented base; market knowledge of cities, developers and projects          | ✅ Built and tested                                                          |
-| Capture                                 | Reads the chosen WhatsApp groups and never loses a message                            | ✅ Built and tested · live run waits for the dedicated number                |
-| Understanding listings                  | Turns text listings into structured data in the firm's template, with accuracy checks | ✅ Built and tested · accuracy figures after the first real-message test set |
-| Flyers and PDFs                         | Reads images, price-sheet screenshots and PDF brochures                               | ✅ Built and tested · accuracy figures after the first real-flyer test set   |
-| One unit, price history, sold and stale | Duplicates merged, price changes tracked, sold and inactive units marked              | ✅ Built and tested                                                          |
-| Operator console                        | Connect the number, choose groups, review flagged listings, from a browser            | ✅ Built and tested · pairing a real number waits for the dedicated number   |
-| Firm dashboard                          | Multi-firm search, saved searches, exports, Arabic and English                        | ✅ Built and tested · switched off for now (one setting turns it on)         |
-| Chat bot and alerts                     | Ask in plain language on WhatsApp, Telegram backup, instant alerts                    | ⏭ Next                                                                       |
-| Launch                                  | Hosted server, daily backups, monitoring, usage reports                               | Planned                                                                      |
+| Stage                                   | What it delivers                                                                          | Status                                                                                 |
+| --------------------------------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Foundation                              | Secure, documented base; market knowledge of cities, developers and projects              | ✅ Built and tested                                                                    |
+| Capture                                 | Reads the chosen WhatsApp groups and never loses a message                                | ✅ Built and tested · live run waits for the dedicated number                          |
+| Understanding listings                  | Turns text listings into structured data in the firm's template, with accuracy checks     | ✅ Built and tested · accuracy figures after the first real-message test set           |
+| Flyers and PDFs                         | Reads images, price-sheet screenshots and PDF brochures                                   | ✅ Built and tested · accuracy figures after the first real-flyer test set             |
+| One unit, price history, sold and stale | Duplicates merged, price changes tracked, sold and inactive units marked                  | ✅ Built and tested                                                                    |
+| Operator console                        | Connect the number, choose groups, review flagged listings, from a browser                | ✅ Built and tested · pairing a real number waits for the dedicated number             |
+| Firm dashboard                          | Multi-firm search, saved searches, exports, Arabic and English                            | ✅ Built and tested · switched off for now (one setting turns it on)                   |
+| Chat bot and alerts                     | Ask in plain language on WhatsApp, Telegram backup, instant alerts                        | ⏭ Next                                                                                 |
+| Server                                  | Own server PC with a test copy, automatic updates, nightly backups that are test-restored | ✅ Built and tested with a stand-in and the real app · not yet installed on the server |
+| Launch                                  | Public address, second backup place, phone alerts, usage reports                          | Planned                                                                                |
 
 **Honest status:** everything marked "Built and tested" works and is covered by automated tests. It has not yet run on live group traffic. That first live run, and published accuracy figures from a test set of real messages, are the next milestones.

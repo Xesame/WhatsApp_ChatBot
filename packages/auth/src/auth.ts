@@ -11,6 +11,12 @@ export interface AuthOptions {
   baseUrl: string;
   /** FIRM_DASHBOARD. When false, only owner-level accounts can sign in. Default true. */
   firmDashboard?: boolean;
+  /**
+   * APP_ENV is `staging`. Browsers share cookies between ports of the same
+   * address, so the test copy needs its own cookie name; otherwise signing in
+   * to one copy would sign you out of the other.
+   */
+  staging?: boolean;
 }
 
 /**
@@ -34,6 +40,7 @@ export function createAuth(db: Db, options: AuthOptions) {
     baseURL: options.baseUrl,
     basePath: '/api/auth',
     trustedOrigins: [options.baseUrl],
+    ...(options.staging ? { advanced: { cookiePrefix: 'reb-staging' } } : {}),
     emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 10 },
     user: {
       additionalFields: {

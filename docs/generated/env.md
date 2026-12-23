@@ -7,6 +7,8 @@ Copy `.env.example` to `.env` and fill in the values. Variables marked **Secret*
 | Variable | Required | Default | Example | Purpose | Used by |
 | --- | --- | --- | --- | --- | --- |
 | `NODE_ENV` | no | `development` | `development` | Runtime mode. Use `production` on the server. Allowed: `development`, `test`, `production`. | all services |
+| `APP_ENV` | no | `production` | `production` | Which copy of the system this is. `staging` is the test copy: every page shows a "Test copy" label, and its login cookie has its own name, so being signed in to one copy does not sign you out of the other. Allowed: `production`, `staging`. | api |
+| `APP_VERSION` | no |  |  | The version that is running (a short commit id), shown at the bottom of the console menu. The updater on the server sets it; leave it empty elsewhere. | api |
 | `LOG_LEVEL` | no | `info` | `info` | Minimum level written to the JSON logs (pino). Allowed: `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`. | all services |
 | `DATABASE_URL` | yes |  | `postgres://reb:change-me@localhost:5432/reb` | Postgres connection string used by every service. Docker Compose overrides the host to `postgres` inside the containers. **Secret.** | all services |
 | `HEALTH_PORT` | no | `8080` | `8080` | Port for the `/health` endpoint of capture, worker and chatbot. Docker health checks call it. | capture, worker, chatbot |
@@ -41,3 +43,8 @@ Copy `.env.example` to `.env` and fill in the values. Variables marked **Secret*
 | `POSTGRES_USER` | no | `reb` | `reb` | Database user created by the Postgres container on first start. | docker-compose.yml |
 | `POSTGRES_PASSWORD` | yes |  | `change-me` | Password for POSTGRES_USER. Must match the password inside DATABASE_URL. Only read the first time the database volume is created. **Secret.** | docker-compose.yml |
 | `POSTGRES_DB` | no | `reb` | `reb` | Database name created by the Postgres container on first start. | docker-compose.yml |
+| `APP_IMAGE` | no | `realestate-bot:local` | `realestate-bot:local` | Name of the Docker image all services run. The updater on the server gives every version its own name, so an older one can be started again. | docker-compose.yml |
+| `WEB_HOST_PORT` | no | `4173` | `4173` | Port on this computer for the web app (reachable from this computer only). Two copies on one computer need different ports. | docker-compose.yml |
+| `API_HOST_PORT` | no | `3000` | `3000` | Port on this computer for the API (reachable from this computer only). Two copies on one computer need different ports. | docker-compose.yml |
+| `DB_HOST_PORT` | no | `5432` | `5432` | Port on this computer for the database (reachable from this computer only). Two copies on one computer need different ports. | docker-compose.yml |
+| `CAPTURE_REPLICAS` | no | `1` | `1` | Whether the WhatsApp connection runs: `1` yes, `0` no. The staging copy uses `0`, unless it has a WhatsApp number of its own. Never more than 1: one login can only be used once. Allowed: `0`, `1`. | docker-compose.yml |

@@ -2,8 +2,12 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, staging]
   pull_request:
+
+# Read-only, except where a job asks for more.
+permissions:
+  contents: read
 
 jobs:
   check:
@@ -36,3 +40,51 @@ jobs:
       # Fails when docs/generated or .env.example is out of date.
       - run: pnpm docs:check
       - run: pnpm --filter @reb/web build
+
+  # The server's updater, backup and rollback, with real Docker and Postgres.
+  server-scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./ops/windows/test.ps1
+        shell: pwsh
+
+  # The installer on a real Windows machine, with the PowerShell 5.1 every
+  # Windows PC has. (GitHub's Windows machines can't run our Linux containers.)
+  windows-installer:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./ops/windows/test-install.ps1
+        shell: powershell
+
+  # Everything passed: move the pointer the server follows (release/staging or
+  # release/production) to this commit. The server never looks at main or
+  # staging directly, so untested code can't reach it.
+  release:
+    needs: [check, server-scripts, windows-installer]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ github.ref_name }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      POINTER: ${{ github.ref_name == 'main' && 'release/production' || 'release/staging' }}
+    steps:
+      - name: Move the pointer
+        run: |
+          api="repos/$GITHUB_REPOSITORY/git"
+          newest=$(gh api "$api/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)
+          if [ "$newest" != "$GITHUB_SHA" ]; then
+            echo "A newer commit is on its way ($newest); leaving the release to that one."
+            exit 0
+          fi
+          if gh api "$api/ref/heads/$POINTER" >/dev/null 2>&1; then
+            gh api -X PATCH "$api/refs/heads/$POINTER" -f sha="$GITHUB_SHA" -F force=true --jq .object.sha
+          else
+            gh api -X POST "$api/refs" -f ref="refs/heads/$POINTER" -f sha="$GITHUB_SHA" --jq .object.sha
+          fi

@@ -43,7 +43,11 @@ await runService('capture', async ({ config, logger, database }) => {
   await whatsapp.start();
 
   return {
-    checks: { whatsapp: whatsapp.healthCheck },
+    // Whether WhatsApp itself is connected is not part of the health check: an
+    // outage at WhatsApp doesn't make this version of the app bad, and the server's
+    // updater goes back to the old version when a service is unhealthy. The
+    // connection state is in wa_connections; the console and the updater watch it.
+    checks: {},
     stop: async () => {
       await whatsapp.stop();
       await ingestor.stop();

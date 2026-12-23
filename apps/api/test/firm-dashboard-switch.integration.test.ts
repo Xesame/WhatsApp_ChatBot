@@ -16,7 +16,7 @@ const PASSWORD = 'a long enough password';
 describe.skipIf(!testDatabaseUrl)('FIRM_DASHBOARD switch (real Postgres, real Better Auth)', () => {
   let testDb: TestDatabase;
   let ip = 0;
-  const build = (firmDashboard: boolean) =>
+  const build = (firmDashboard: boolean, copy: { staging?: boolean; version?: string } = {}) =>
     buildApp({
       logger: createLogger('api', 'silent'),
       database: testDb.database,
@@ -25,12 +25,14 @@ describe.skipIf(!testDatabaseUrl)('FIRM_DASHBOARD switch (real Postgres, real Be
           secret: 'w'.repeat(32),
           baseUrl: PUBLIC_URL,
           firmDashboard,
+          staging: copy.staging ?? false,
         }),
         boss: {} as PgBoss,
         mediaDir: '.',
         publicUrl: PUBLIC_URL,
         usdEgpRateFallback: 50,
         firmDashboard,
+        ...copy,
       },
     });
   const call = (
@@ -92,7 +94,11 @@ describe.skipIf(!testDatabaseUrl)('FIRM_DASHBOARD switch (real Postgres, real Be
     await app.ready();
     const owner = await signIn(app, 'owner@example.com');
     expect(owner.status).toBe(200);
-    expect((await call(app, null, 'GET', '/api/config')).json()).toEqual({ firmDashboard: false });
+    expect((await call(app, null, 'GET', '/api/config')).json()).toEqual({
+      firmDashboard: false,
+      staging: false,
+      version: null,
+    });
     for (const [method, url] of [
       ['GET', '/api/app/saved-searches'],
       ['GET', '/api/app/team'],
@@ -146,10 +152,36 @@ describe.skipIf(!testDatabaseUrl)('FIRM_DASHBOARD switch (real Postgres, real Be
     await on2.close();
   });
 
+  it('staging: says so, shows its version, and has its own login cookie', async () => {
+    const live = build(false);
+    const staging = build(false, { staging: true, version: 'abc1234' });
+    await Promise.all([live.ready(), staging.ready()]);
+    expect((await call(staging, null, 'GET', '/api/config')).json()).toEqual({
+      firmDashboard: false,
+      staging: true,
+      version: 'abc1234',
+    });
+    // Browsers send the cookies of one port to every port of the same address,
+    // so each copy must keep to its own.
+    const onLive = await signIn(live, 'owner@example.com');
+    const onStaging = await signIn(staging, 'owner@example.com');
+    const name = (cookie: string) => cookie.split('=')[0];
+    expect(name(onStaging.cookie)).not.toBe(name(onLive.cookie));
+    const both = `${onLive.cookie}; ${onStaging.cookie}`;
+    expect((await call(live, both, 'GET', '/api/admin/me')).statusCode).toBe(200);
+    expect((await call(staging, both, 'GET', '/api/admin/me')).statusCode).toBe(200);
+    expect((await call(staging, onLive.cookie, 'GET', '/api/admin/me')).statusCode).toBe(401);
+    await Promise.all([live.close(), staging.close()]);
+  });
+
   it('on: the firm routes are there, and the firm data was never touched', async () => {
     const app = build(true);
     await app.ready();
-    expect((await call(app, null, 'GET', '/api/config')).json()).toEqual({ firmDashboard: true });
+    expect((await call(app, null, 'GET', '/api/config')).json()).toEqual({
+      firmDashboard: true,
+      staging: false,
+      version: null,
+    });
     const owner = await signIn(app, 'owner@example.com');
     const firms = await call(app, owner.cookie, 'GET', '/api/admin/firms');
     expect(firms.statusCode).toBe(200);

@@ -18,6 +18,7 @@ import { SetPassword } from './pages/SetPassword.tsx';
 import { Settings } from './pages/Settings.tsx';
 import { TestMessagePage } from './pages/TestMessage.tsx';
 import { WhatsApp } from './pages/WhatsApp.tsx';
+import { StagingLabel } from './StagingLabel.tsx';
 import { ErrorNote, Loading } from './ui.tsx';
 
 // Two apps in one: the firm dashboard under /app (Arabic or English) and the
@@ -42,6 +43,7 @@ export function App() {
   const firmDashboard = config.data.firmDashboard;
   return (
     <BrowserRouter>
+      {config.data.staging && <StagingLabel />}
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/set-password" element={<SetPassword />} />

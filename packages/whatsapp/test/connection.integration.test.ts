@@ -78,6 +78,7 @@ describe.skipIf(!testDatabaseUrl)('WhatsAppConnection', () => {
       },
       schedule: (fn, ms) => scheduled.push({ fn, ms }),
       random: () => 1,
+      fetchVersion: () => Promise.resolve({ version: [2, 3000, 1], isLatest: true }),
       ...overrides,
     });
 
@@ -114,7 +115,6 @@ describe.skipIf(!testDatabaseUrl)('WhatsAppConnection', () => {
     await last().emit({ 'connection.update': { qr: 'QR-DATA' } });
     expect(qrsShown).toEqual(['QR-DATA']);
     expect(await status()).toMatchObject({ state: 'awaiting_pairing', qr: 'QR-DATA' });
-    await expect(conn.healthCheck()).resolves.toBeUndefined();
   });
 
   it('requests a pairing code once when a pairing phone is configured', async () => {
@@ -224,20 +224,81 @@ describe.skipIf(!testDatabaseUrl)('WhatsAppConnection', () => {
     expect(delivered.map((b) => b[0]?.key.id)).toEqual(['A']);
   });
 
-  it('becomes unhealthy only after being down for more than 5 minutes', async () => {
+  it('connects as the WhatsApp Web version that is current right now', async () => {
+    const versions: unknown[] = [];
+    let live = 100;
+    const conn = connection({
+      fetchVersion: () => Promise.resolve({ version: [2, 3000, live], isLatest: true }),
+      createSocket: (config) => {
+        versions.push(config.version);
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        return socket as unknown as SocketLike;
+      },
+    });
+    await conn.start();
+    live = 101; // WhatsApp releases a new version and refuses the old one
+    await last().emit(closed(405));
+    await runScheduled();
+    expect(versions).toEqual([
+      [2, 3000, 100],
+      [2, 3000, 101],
+    ]);
+  });
+
+  it('still connects when the current version cannot be looked up', async () => {
+    const configs: Parameters<NonNullable<ConnectionOptions['createSocket']>>[0][] = [];
+    let answer: () => Promise<{ version: [number, number, number]; isLatest: boolean }> = () =>
+      Promise.reject(new Error('offline'));
+    const conn = connection({
+      fetchVersion: () => answer(),
+      createSocket: (config) => {
+        configs.push(config);
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        return socket as unknown as SocketLike;
+      },
+    });
+    await conn.start();
+    // Never looked up: leave it to Baileys' built-in version.
+    expect(configs[0]).not.toHaveProperty('version');
+    answer = () => Promise.resolve({ version: [2, 3000, 7], isLatest: true });
+    await last().emit(closed(DisconnectReason.connectionLost));
+    await runScheduled();
+    // Looked up before: the last known one is better than the built-in one.
+    answer = () => Promise.resolve({ version: [2, 3000, 1], isLatest: false });
+    await last().emit(closed(DisconnectReason.connectionLost));
+    await runScheduled();
+    expect(configs.map((c) => c.version)).toEqual([undefined, [2, 3000, 7], [2, 3000, 7]]);
+  });
+
+  it('names a refused version in the status', async () => {
     const conn = connection();
     await conn.start();
-    await last().emit({ 'connection.update': { connection: 'open' } });
-    await expect(conn.healthCheck()).resolves.toBeUndefined();
-    const realNow = Date.now;
-    await last().emit(closed(DisconnectReason.connectionLost));
-    await expect(conn.healthCheck()).resolves.toBeUndefined();
-    Date.now = () => realNow() + 6 * 60_000;
-    try {
-      await expect(conn.healthCheck()).rejects.toThrow(/reconnecting for 6 min/);
-    } finally {
-      Date.now = realNow;
-    }
+    await last().emit(closed(405));
+    expect(await status()).toMatchObject({
+      state: 'reconnecting',
+      lastDisconnectReason: 'WhatsApp refused this app version (405)',
+    });
+  });
+
+  it('does not open a socket when stopped during the version lookup', async () => {
+    let finish: (() => void) | undefined;
+    const conn = connection({
+      fetchVersion: () =>
+        new Promise((resolve) => {
+          finish = () => {
+            resolve({ version: [2, 3000, 1], isLatest: true });
+          };
+        }),
+    });
+    const starting = conn.start();
+    while (!finish) await new Promise((resolve) => setTimeout(resolve, 5));
+    await conn.stop();
+    finish();
+    await starting;
+    expect(sockets).toHaveLength(0);
+    expect(await status()).toMatchObject({ state: 'stopped' });
   });
 
   it('stop() closes the socket and records the stopped state', async () => {
@@ -277,6 +338,15 @@ describe.skipIf(!testDatabaseUrl)('loadAuthStore', () => {
     expect(sessions.missing).toBeUndefined();
     const preKeys = await second.state.keys.get('pre-key', ['1']);
     expect(Buffer.from(preKeys['1']?.public ?? [])).toEqual(Buffer.from([9]));
+  });
+
+  it('does not store message secrets, whose names contain sender numbers', async () => {
+    const store = await loadAuthStore(testDb.database.db, 'secrets');
+    await store.state.keys.set({
+      'message-secret': { 'g@g.us_201001234567@s.whatsapp.net_ID': { secret: 'x' } },
+    } as never);
+    const rows = await testDb.database.db.select().from(waAuth);
+    expect(rows.filter((r) => r.account === 'secrets')).toEqual([]);
   });
 
   it('deletes keys set to null, and keeps accounts separate', async () => {
